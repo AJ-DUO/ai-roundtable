@@ -1,0 +1,5 @@
+{
+ "version": "1.5",
+ "sha256": "c84884c2dddd821b49497c04f5716dc60995c8af42d616202cd40a9b66174bb1",
+ "notes": "新增 /update，以後可以直接在 Telegram 更新。"
+}

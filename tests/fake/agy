@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+import sys,json
+a=sys.argv
+import os
+if a[1]=='models':
+  for n in ['gemini-4-neon-xhigh  Gemini Neon (XHigh)','gemini-4-neon-high     Gemini Neon (High)','gemini-4-neon-medium     Gemini Neon (Medium)','gemini-pro-orchestrator   Orchestrator (Carbon)','gemini-4-argon-high    Gemini Argon (High)','gemini-4-argon-medium    Gemini Argon (Medium)','claude-opus-5-5    Claude Opus 5.5']: print(n)
+  sys.exit()
+print('ARGS',a,file=open(os.environ['RT_DATA']+'/args.txt','a'))
+json.load(open(a[a.index('--settings')+1]))
+if 'low' in a: print('error: unsupported effort level for this model',file=sys.stderr); sys.exit(1)
+q=json.loads(sys.stdin.readline())['message']['content']
+if '額度題' in q:
+  print(json.dumps({"event":"result","result":{"status":"ERROR","error":"quota exhausted","response":"","usage":{}}})); sys.exit(1)
+print(json.dumps({"event":"result","result":{"status":"SUCCESS","response":"（模擬Gemini）乙店，背景="+str('先前討論' in q),"usage":{"input_tokens":9000,"output_tokens":60}}},ensure_ascii=False))

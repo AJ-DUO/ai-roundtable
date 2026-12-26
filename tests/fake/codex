@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+import sys,json
+if sys.argv[1]=='login': print('Logged in using ChatGPT',file=sys.stderr); sys.exit()
+import os
+if sys.argv[1]=='debug':
+  t=open(os.path.dirname(os.path.abspath(__file__))+'/models.json').read()
+  print(t.replace('gpt-6.2-sol','gpt-9-new') if os.environ.get('GONE') else t); sys.exit()
+q=sys.stdin.read()
+print('ARGS',sys.argv,file=open(os.environ['RT_DATA']+'/args.txt','a'))
+if 'live' in sys.argv: print(json.dumps({"type":"item.completed","item":{"type":"web_search"}}))
+print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"（模擬GPT）**同意**，"+("長文"*2500 if "長文" in q and "匿名" not in q else "乙店")}},ensure_ascii=False))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":5000,"output_tokens":50}}))

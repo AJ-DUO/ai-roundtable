@@ -1,0 +1,8 @@
+tests/data_*
+tests/bk_*
+tests/self_*
+tests/upd_*
+tests/*.out
+tests/*.log
+tests/t.bat
+__pycache__/
