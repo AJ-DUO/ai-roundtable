@@ -1,5 +1,5 @@
 {
- "version": "1.5",
- "sha256": "c84884c2dddd821b49497c04f5716dc60995c8af42d616202cd40a9b66174bb1",
- "notes": "新增 /update，以後可以直接在 Telegram 更新。"
+ "version": "1.6",
+ "sha256": "a39771dfbd20852e53abdee7afe1af9b02fe0246b9e981b3b8423d4725016d5b",
+ "notes": "新增取消按鈕和 /cancel；設定頁的按鈕縮短，折疊手機上不會被切掉。"
 }

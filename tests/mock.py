@@ -68,13 +68,13 @@ elif sc=='top':
   B=lambda r:[[b['text'] for b in x] for x in r['reply_markup']['inline_keyboard']]
   ck('沒有可恢復',go('s:pv:all','還沒有可以恢復'))
   go('s:pm:gpt:gpt-6.2-sol','目前：GPT-6.2-Sol');go('s:pe:gpt:medium','思考中');go('s:pm:claude:haiku','目前：Haiku')
-  r=go('s:tp:all','已全部調到最高');t=str(B(r));ck('全部最高','GPT-6.3-Astra｜思考最高' in t and 'Opus 最新版｜思考最高' in t and 'Gemini Neon｜思考極高' in t);print(B(r))
+  r=go('s:tp:all','已全部調到最高');t=str(B(r));ck('全部最高','6.3-Astra・最高' in t and 'Opus・最高' in t and 'Neon・極高' in t);print(B(r))
   go('s:tp:all','已全部調到最高')
-  t=str(B(go('s:pv:all','已恢復')));ck('恢復','GPT-6.2-Sol｜思考中' in t and 'Haiku 最新版｜思考自動' in t and '自動｜思考自動' in t)
-  t=str(B(go('s:pv:all','已恢復')));ck('再按換回','Astra｜思考最高' in t);go('s:pv:all','已恢復')
+  t=str(B(go('s:pv:all','已恢復')));ck('恢復','6.2-Sol・中' in t and 'Haiku・自動' in t and '自動・自動' in t)
+  t=str(B(go('s:pv:all','已恢復')));ck('再按換回','Astra・最高' in t);go('s:pv:all','已恢復')
   n=len(log);msg('/max 1+1=? 只要數字');r=wait(txt('整理，討論',n),30);ck('單題最高',r and 'GPT-6.3-Astra，思考最高' in r[1]['text'] and 'opus' in r[1]['text']);print(r and r[1]['text'][-230:])
-  n=len(log);msg('/settings');r=wait(txt('圓桌設定',n));t=str(B(r[1]));ck('自動恢復','GPT-6.2-Sol｜思考中' in t and 'Haiku' in t)
-  t=str(B(go('s:au:all','已全部改成自動')));ck('全部自動',t.count('自動｜思考自動')==3)
+  n=len(log);msg('/settings');r=wait(txt('圓桌設定',n));t=str(B(r[1]));ck('自動恢復','6.2-Sol・中' in t and 'Haiku' in t)
+  t=str(B(go('s:au:all','已全部改成自動')));ck('全部自動',t.count('自動・自動')==3)
 elif sc=='sleep':
   n=len(log);msg('/sleep',age=600);ck('舊指令不執行',wait(txt('我沒有執行',n)));ck('沒有睡',not any('5 秒後睡眠' in str(e) for e in log[n:]))
   n=len(log);msg('/sleep');ck('睡眠通知',wait(txt('5 秒後睡眠',n)))
@@ -83,14 +83,20 @@ elif sc=='sleep':
   n=len(log);msg('陌生 /sleep',u=7);msg('/sleep',u=7);time.sleep(2);ck('陌生人不能讓筆電睡',len(log)==n)
   msg('/status');ck('喚醒後正常',wait(txt('執行中',n)))
 elif sc=='upd':
-  r=wait(txt('有新版 v1.6'));ck('主動通知新版',r);d=r[1]['reply_markup']['inline_keyboard'][0]
+  r=wait(txt('有新版 v9.9'));ck('主動通知新版',r);d=r[1]['reply_markup']['inline_keyboard'][0]
   n=len(log);cb(d[0]['callback_data'],u=7);time.sleep(1.5);ck('陌生人不能更新',not any('下載新版' in str(e) for e in log[n:]))
   cb(d[0]['callback_data']);k=sys.argv[4]
   if k=='upd_ok':
-    ck('更新成功',wait(txt('已更新到 v1.6',n)));n2=len(log);msg('/update');ck('已是最新',wait(txt('已經是最新版 v1.6',n2)));msg('/status');ck('更新後正常',wait(txt('v1.6 執行中',n2)));ck('只更新一次',str(log).count('正在重新啟動')==1)
-  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v1.5',n)));msg('/status');ck('換回後正常',wait(txt('v1.5 執行中',n)))
-  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v1.5 執行中',n)))
+    ck('更新成功',wait(txt('已更新到 v9.9',n)));n2=len(log);msg('/update');ck('已是最新',wait(txt('已經是最新版 v9.9',n2)));msg('/status');ck('更新後正常',wait(txt('v9.9 執行中',n2)));ck('只更新一次',str(log).count('正在重新啟動')==1)
+  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v1.6',n)));msg('/status');ck('換回後正常',wait(txt('v1.6 執行中',n)))
+  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v1.6 執行中',n)))
   if k=='upd_head': ck('擋下啟動方式不同',wait(txt('需要手動下載',n)))
+elif sc=='cancel':
+  n=len(log);msg('/max');r=wait(txt('請輸入問題',n));b=r[1]['reply_markup']['inline_keyboard'][0][0];cb(b['callback_data']);ck('按鈕取消',wait(txt('已取消',n)))
+  n=len(log);msg('/each');wait(txt('請輸入問題',n));msg('/cancel');ck('指令取消',wait(txt('已取消',n)))
+  n=len(log);msg('/cancel');ck('沒有可取消',wait(txt('沒有需要取消',n)))
+  n=len(log);msg('1+1=? 只要數字');r=wait(txt('整理，討論',n));ck('取消後照原設定',r and '思考最高' not in r[1]['text'] and '模型自動，思考自動' in r[1]['text'])
+  n=len(log);msg('/settings');r=wait(txt('圓桌設定',n));print(r[1]['text']);print([[b['text'] for b in x] for x in r[1]['reply_markup']['inline_keyboard']])
 elif sc=='each':
   n=len(log);msg('/each 長文 貓狗哪個好養？30字');r=wait(txt('Gemini：出席',n));ck('各自回答不總結',r and '整理，討論' not in str(log[n:]));kb=[b for x in r[1]['reply_markup']['inline_keyboard'] for b in x];b=[b for b in kb if '請他們互評' in b['text']];ck('有互評按鈕',b)
   ck('三家都在',all(x in str(log[n:]) for x in ['🟢 ChatGPT','🟠 Claude','🔵 Gemini']))

@@ -11,7 +11,7 @@ exit
 #PSSTART
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '1.5'
+$Version = '1.6'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 try { [Console]::OutputEncoding = $utf8 } catch {}
 try { [Console]::InputEncoding = $utf8 } catch {}
@@ -437,12 +437,17 @@ function Context($mt) {
 }
 
 # ---------- 選單 ----------
-function SetText($note) { if ($note) { $note = "$note`n`n" }; return "$note⚙️ 圓桌設定`n`n按一下就會切換，下一題開始生效。`n`n中間的按鈕：選模型和思考程度。`n右邊的按鈕：查資料可以上網，對話不上網。`n恢復上次：回到按「全部最高」或「全部自動」之前的樣子。`n`n目前流程：$($flowName[$cfg.flow])" }
+function ShortModel($k) { return ((ModelName $k) -replace '^(GPT-|Gemini )','' -replace ' 最新版$','') }
+function SetText($note) {
+  if ($note) { $note = "$note`n`n" }; $now=''
+  foreach ($m in $members) { $k=$m.Key; $a='休息'; if ($cfg.on[$k]) { $a='出席' }; if (-not $m.Ready) { $a='未連線' }; $now += "$($m.Icon) $($m.Name)：$a，$(ModelName $k)，思考$($effortName[$cfg.effort[$k]])，$($wayName[$cfg.way[$k]])`n" }
+  return "$note⚙️ 圓桌設定`n`n$now`n按一下就會切換，下一題開始生效。`n`n左邊的按鈕：✅ 出席，💤 休息。`n中間的按鈕：選模型和思考程度。`n右邊的按鈕：查資料可以上網，對話不上網。`n恢復上次：回到按「全部最高」或「全部自動」之前的樣子。`n`n目前流程：$($flowName[$cfg.flow])"
+}
 function SetKb {
   $kb=@()
   foreach ($m in $members) {
-    $k=$m.Key; $s='❌ 休息'; if ($cfg.on[$k]) { $s='✅ 出席' }; if (-not $m.Ready) { $s='⚠️ 未連線' }
-    $kb += ,@((Btn "$($m.Name) $s" "s:on:$k"), (Btn "$(ModelName $k)｜思考$($effortName[$cfg.effort[$k]])" "s:mo:$k"), (Btn $wayName[$cfg.way[$k]] "s:wy:$k"))
+    $k=$m.Key; $s='💤'; if ($cfg.on[$k]) { $s='✅' }; if (-not $m.Ready) { $s='⚠️' }
+    $kb += ,@((Btn "$s $($m.Name)" "s:on:$k"), (Btn "$(ShortModel $k)・$($effortName[$cfg.effort[$k]])" "s:mo:$k"), (Btn $wayName[$cfg.way[$k]] "s:wy:$k"))
   }
   $kb += ,@((Btn '🚀 全部最高' 's:tp:all'), (Btn '🤖 全部自動' 's:au:all'), (Btn '↩️ 恢復上次' 's:pv:all'))
   $kb += ,@((Btn "流程：$($flowName[$cfg.flow])" 's:fl:all'))
@@ -540,6 +545,7 @@ $help = @"
 /each 這一題各自回答，不互評也不總結
 /table 這一題開圓桌
 /settings 設定出席、模型、思考程度、是否上網
+/cancel 取消剛才的 /max、/each 或追問
 /sleep 讓筆電睡眠
 /update 更新圓桌
 /status 看連線狀態
@@ -620,7 +626,14 @@ function GoSleep($age) {
   } catch {}
   if ($ok) { $script:slept=$true } else { [void](SendMsg '筆電沒有成功睡眠，請改用桌面上的睡眠捷徑。') }
 }
+function CancelKb { return ,@(,@((Btn '✖️ 取消' 'c'))) }
+function CancelAll {
+  $had = $script:pending -or $script:oneTop -or $script:oneFlow
+  $script:pending=$null; $script:oneTop=$false; $script:oneFlow=''
+  if ($had) { return '✖️ 已取消，下一題照原本的設定。' }; return '目前沒有需要取消的，下一題照原本的設定。'
+}
 function OnText($text, $age = 0) {
+  if ($text -match '^/cancel\b') { [void](SendMsg (CancelAll)); return }
   if ($text -match '^/(start|help)\b') { $script:pending=$null; [void](SendMsg $help); return }
   if ($text -match '^/update\b') { $script:pending=$null; CheckUpdate $true; return }
   if ($text -match '^/sleep\b') { $script:pending=$null; GoSleep $age; return }
@@ -629,13 +642,13 @@ function OnText($text, $age = 0) {
   $flow = $cfg.flow
   if ($text -match '^/(each|table)(?:@\w+)?(?:\s+([\s\S]+))?$') {
     $flow = $Matches[1].ToLower(); $text = "$($Matches[2])".Trim()
-    if (-not $text) { $script:oneFlow = $flow; [void](SendMsg "好，下一題用「$($flowName[$flow])」，請輸入問題。"); return }
+    if (-not $text) { $script:oneFlow = $flow; [void](SendMsg "好，下一題用「$($flowName[$flow])」，請輸入問題。" (CancelKb)); return }
   } elseif ($script:oneFlow -and $text -notmatch '^/') { $flow = $script:oneFlow }
   $script:oneFlow = ''
   $top = $script:oneTop
   if ($text -match '^/max(?:@\w+)?(?:\s+([\s\S]+))?$') {
     $top = $true; $text = "$($Matches[1])".Trim()
-    if (-not $text) { $script:oneTop = $true; [void](SendMsg '🚀 好，下一題全部用最高，問完會自動恢復原本的設定。請輸入問題。'); return }
+    if (-not $text) { $script:oneTop = $true; [void](SendMsg '🚀 好，下一題全部用最高，問完會自動恢復原本的設定。請輸入問題。' (CancelKb)); return }
   }
   $script:oneTop = $false
   if ($text -match '^/') { [void](SendMsg '沒有這個指令，輸入 /help 看說明。'); return }
@@ -675,6 +688,7 @@ function OnButton($cb) {
     }
     SaveCfg; EditMsg $mid (SetText $note) (SetKb); return
   }
+  if ($d[0] -eq 'c') { EditMsg $mid (CancelAll); return }
   if ($d[0] -eq 'u') { if ("$($d[1])" -eq 'no') { EditMsg $mid '好，先不更新。想更新時傳 /update。' } else { DoUpdate $mid }; return }
   if ($d[0] -eq 'l') {
     $q=$script:late["$($d[1])"]; $script:late.Remove("$($d[1])")
@@ -687,8 +701,8 @@ function OnButton($cb) {
     'v' { [void](SendMsg "$($who.Icon) $($who.Name) 的完整回答`n`n$($mt.First[$who.Key].Text)") }
     'r' { $t="💬 第 $($mt.Round) 輪互評`n"; foreach ($m in $members) { if ($mt.Review.ContainsKey($m.Key)) { if ($mt.Review[$m.Key].Ok) { $x=$mt.Review[$m.Key].Text } else { $x='未參加' }; $t += "`n$($m.Icon) $($m.Name)（回答$($mt.Tags[$m.Key])）`n$x`n" } }; [void](SendMsg $t) }
     'x' { SendTxt "roundtable_$($mt.Id).txt" (MeetTxt $mt) '📄 會議紀錄' }
-    'a' { $script:pending=@{ Id=$mt.Id; Key=$who.Key }; [void](SendMsg "要問 $($who.Name) 什麼？直接輸入就好，它會記得這一題的結論。") }
-    'n' { $script:pending=@{ Id=$mt.Id; Key='all' }; [void](SendMsg '要接著問三家什麼？直接輸入就好，他們會記得這一題的結論。') }
+    'a' { $script:pending=@{ Id=$mt.Id; Key=$who.Key }; [void](SendMsg "要問 $($who.Name) 什麼？直接輸入就好，它會記得這一題的結論。" (CancelKb)) }
+    'n' { $script:pending=@{ Id=$mt.Id; Key='all' }; [void](SendMsg '要接著問三家什麼？直接輸入就好，他們會記得這一題的結論。' (CancelKb)) }
     'm' {
       $sw=[Diagnostics.Stopwatch]::StartNew(); $msg = SendMsg '💬 開始討論…'
       if (Discuss $mt $msg) { SaveMeet $mt; Report $mt $msg ([int]$sw.Elapsed.TotalSeconds); [void](Backup $mt) } else { EditMsg $msg '目前能出席的不到兩家，沒辦法再議。' }
@@ -779,7 +793,7 @@ try {
 
   Write-Host "`n圓桌執行中，可以用手機傳訊息給 @$bot。要結束就關掉這個視窗。" -ForegroundColor Green
   KeepAwake
-  [void](Tg 'setMyCommands' @{ commands=@(@{command='max';description='這一題全部用最高，問完自動恢復'},@{command='each';description='這一題各自回答，不互評'},@{command='table';description='這一題開圓桌（互評＋總結）'},@{command='settings';description='設定出席、模型、思考、是否上網'},@{command='sleep';description='讓筆電睡眠'},@{command='update';description='更新圓桌'},@{command='status';description='看連線狀態'},@{command='help';description='使用說明'}) })
+  [void](Tg 'setMyCommands' @{ commands=@(@{command='max';description='這一題全部用最高，問完自動恢復'},@{command='each';description='這一題各自回答，不互評'},@{command='table';description='這一題開圓桌（互評＋總結）'},@{command='settings';description='設定出席、模型、思考、是否上網'},@{command='cancel';description='取消剛才的選擇'},@{command='sleep';description='讓筆電睡眠'},@{command='update';description='更新圓桌'},@{command='status';description='看連線狀態'},@{command='help';description='使用說明'}) })
   Write-Host '更新模型清單…'; SyncModels
   if (Test-Path -LiteralPath $updPending) { Remove-Item -LiteralPath $updPending -Force; [void](SendMsg "✅ 已更新到 v$Version。") }
   if (Test-Path -LiteralPath $updFailed) { $bad=[IO.File]::ReadAllText($updFailed).Trim(); Remove-Item -LiteralPath $updFailed -Force; $cfg.told=$bad; SaveCfg; [void](SendMsg "⚠️ v$bad 打不開，已自動換回 v$Version，可以照常使用。請把這則訊息告訴 Claude。") }
