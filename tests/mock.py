@@ -3,7 +3,7 @@ from http.server import *
 log=[];ups=[];uid=[100];mid=[0];done=threading.Event()
 def add(**k): uid[0]+=1; ups.append(dict(update_id=uid[0],**k))
 def msg(t,u=42,age=0): add(message=dict(message_id=1,date=int(time.time())-age,text=t,chat=dict(id=u,type='private'),**{'from':dict(id=u)}))
-def cb(d,m=5,u=42): add(callback_query=dict(id='c',data=d,message=dict(message_id=m),**{'from':dict(id=u)}))
+def cb(d,m=5,u=42,mt=''): add(callback_query=dict(id='c',data=d,message=dict(message_id=m,text=mt),**{'from':dict(id=u)}))
 class H(BaseHTTPRequestHandler):
   protocol_version='HTTP/1.1'
   def log_message(s,*a):pass
@@ -34,8 +34,9 @@ def wait(f,n=25):
 def txt(s,start=0): return lambda e:e in log[start:] and s in str(e[1].get('text','') if isinstance(e[1],dict) else e[1])
 def ck(n,c): print('OK ' if c else 'FAIL',n,flush=True)
 sc=sys.argv[2]
-msg('999999',u=7);msg('654321')
-ck('配對',wait(txt('已上線' if sc=='gone' else '配對成功')))
+if sc=='topic2': uid[0]=100000
+else: msg('999999',u=7);msg('654321')
+ck('配對',wait(txt('已上線' if sc in('gone','topic2') else '配對成功')))
 if sc=='main':
   n=len(log);msg('陌生人問題',u=7);cb('s:on:gpt',u=7);msg('同款掃把：甲店99元加運費60，乙店129免運，哪家划算？')
   r=wait(txt('整理，討論',n));ck('完整圓桌',r);print(r and r[1]['text'])
@@ -88,8 +89,8 @@ elif sc=='upd':
   cb(d[0]['callback_data']);k=sys.argv[4]
   if k=='upd_ok':
     ck('更新成功',wait(txt('已更新到 v9.9',n)));n2=len(log);msg('/update');ck('已是最新',wait(txt('已經是最新版 v9.9',n2)));msg('/status');ck('更新後正常',wait(txt('v9.9 執行中',n2)));ck('只更新一次',str(log).count('正在重新啟動')==1)
-  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v1.6',n)));msg('/status');ck('換回後正常',wait(txt('v1.6 執行中',n)))
-  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v1.6 執行中',n)))
+  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v1.7',n)));msg('/status');ck('換回後正常',wait(txt('v1.7 執行中',n)))
+  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v1.7 執行中',n)))
   if k=='upd_head': ck('擋下啟動方式不同',wait(txt('需要手動下載',n)))
 elif sc=='cancel':
   n=len(log);msg('/max');r=wait(txt('請輸入問題',n));b=r[1]['reply_markup']['inline_keyboard'][0][0];cb(b['callback_data']);ck('按鈕取消',wait(txt('已取消',n)))
@@ -97,6 +98,33 @@ elif sc=='cancel':
   n=len(log);msg('/cancel');ck('沒有可取消',wait(txt('沒有需要取消',n)))
   n=len(log);msg('1+1=? 只要數字');r=wait(txt('整理，討論',n));ck('取消後照原設定',r and '思考最高' not in r[1]['text'] and '模型自動，思考自動' in r[1]['text'])
   n=len(log);msg('/settings');r=wait(txt('圓桌設定',n));print(r[1]['text']);print([[b['text'] for b in x] for x in r[1]['reply_markup']['inline_keyboard']])
+elif sc in('topic','topic2'):
+  def P():
+    try: return [json.loads(l) for l in open('data_%s/prompts.txt'%sys.argv[3])]
+    except FileNotFoundError: return []
+  def ask(q):
+    n=len(log);k=len(P());msg(q);r=wait(lambda e:e in log[n:] and '📋' in str(e[1].get('text','')),20);return r and r[1],[p for p in P()[k:] if '問題：'+q in p[1]]
+  if sc=='topic':
+    msg('/new YT創遊戲');ck('命名話題',wait(txt('已開新話題「YT創遊戲」')))
+    r,p=ask('第一題蘋果');ck('第一題無背景',len(p)==7 and not any('先前討論' in x[1] for x in p));ck('顯示話題','YT創遊戲・第 1 題' in r['text'])
+    r,p=ask('第二題香蕉');ck('七次呼叫都帶前文',len(p)==7 and all('第一題蘋果' in x[1] for x in p));i=[b['callback_data'] for x in r['reply_markup']['inline_keyboard'] for b in x][0].split(':')[1]
+    n=len(log);cb('t:new');wait(txt('開新話題，前面',n));r,p=ask('別的事情橘子');ck('新話題不混',r and '橘子・第 1 題' in r['text'] and not any('香蕉' in x[1] for x in p))
+    n=len(log);cb('n:%s'%i);wait(txt('記得這個話題',n));r,p=ask('第三題葡萄');ck('舊按鈕回到原話題','YT創遊戲・第 3 題' in r['text'] and '香蕉' in p[0][1] and '橘子' not in p[0][1])
+    for q in ['第四題','第五題','第六題']: ask(q)
+    n=len(log);r,p=ask('第七題');ck('自動整理重點',wait(txt('重點整理好了',n)))
+    r,p=ask('第八題');ck('帶重點和最近原文','目前重點' in p[0][1] and '第七題' in p[0][1] and '第一題蘋果' not in p[0][1])
+    n=len(log);msg('/sum');r=wait(txt('的重點\n',n));ck('看重點','測試重點' in r[1]['text']);by=re.search('── (.+) 整理，(.+) 檢查',r[1]['text']);ck('兩家不同',by and by[1]!=by[2]);k=[b['callback_data'] for x in r[1]['reply_markup']['inline_keyboard'] for b in x];q0=[p for p in P() if '待檢查的摘要' in p[1]];ck('檢查時附原文',q0 and '第一題蘋果' in q0[0][1])
+    n=len(log);cb([x for x in k if ':rd:' in x][0]);r=wait(txt('的重點\n',n));b2=re.search('── (.+) 整理',r[1]['text']);ck('換一家重做',b2 and b2[1]!=by[1] and '第一題蘋果' in [p for p in P() if '讓 AI 下次能接著聊' in p[1]][-1][1])
+    n=len(log);cb([x for x in k if ':fx:' in x][0]);wait(txt('要補充或更正',n));msg('預算五萬');ck('更正重點',wait(txt('測試重點：預算五萬',n)))
+    n=len(log);cb('m:%s'%i);r=wait(txt('討論 2 輪',n));ck('再議不增加題數',r and '第 8 題' in r[1]['text'])
+    n=len(log);cb('t:go:../../x');ck('擋下異常編號',wait(txt('找不到這個話題',n)))
+    n=len(log);cb('t:new',u=7);msg('/new 壞',u=7);time.sleep(1.5);ck('陌生人不能操作',len(log)==n)
+  else:
+    ck('上線顯示話題',wait(txt('目前話題：YT創遊戲')))
+    r,p=ask('隔天接著聊');ck('重開後接得上','第 9 題' in r['text'] and '預算五萬' in p[0][1])
+    n=len(log);msg('/topics');r=wait(txt('話題清單',n));b=[x[0] for x in r[1]['reply_markup']['inline_keyboard']];print([x['text'] for x in b]);ck('清單',len(b)==3 and b[0]['text'].startswith('👉 YT創遊戲・9 題'))
+    cb(b[1]['callback_data']);wait(txt('已切換到「別的事情橘子',n));r,p=ask('橘子續');ck('切換話題','橘子・第 2 題' in r['text'] and '預算' not in p[0][1])
+    n=len(log);cb('t:ls:0',mt='🧵 話題清單');ck('清單原地更新',wait(lambda e:e in log[n:] and e[0]=='editMessageText'))
 elif sc=='each':
   n=len(log);msg('/each 長文 貓狗哪個好養？30字');r=wait(txt('Gemini：出席',n));ck('各自回答不總結',r and '整理，討論' not in str(log[n:]));kb=[b for x in r[1]['reply_markup']['inline_keyboard'] for b in x];b=[b for b in kb if '請他們互評' in b['text']];ck('有互評按鈕',b)
   ck('三家都在',all(x in str(log[n:]) for x in ['🟢 ChatGPT','🟠 Claude','🔵 Gemini']))

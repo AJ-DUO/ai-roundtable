@@ -1,5 +1,5 @@
 {
- "version": "1.6",
- "sha256": "a39771dfbd20852e53abdee7afe1af9b02fe0246b9e981b3b8423d4725016d5b",
- "notes": "新增取消按鈕和 /cancel；設定頁的按鈕縮短，折疊手機上不會被切掉。"
+ "version": "1.7",
+ "sha256": "862bfcc1c68cb1eff43ca05b951fb3b47f466a7e0f62aedaadee4aebd297a79e",
+ "notes": "可以連續對話了：直接打字就會接著聊，關機後也接得上。新增 /new 開新話題、/topics 話題清單、/sum 看重點（一家寫、另一家檢查）。"
 }

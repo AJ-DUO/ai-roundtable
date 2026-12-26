@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+import sys,json,os
+a=sys.argv
+if a[1]=='auth': print(json.dumps(dict(loggedIn=True,authMethod='claude.ai',apiProvider='firstParty',subscriptionType='pro'))); sys.exit()
+q=sys.stdin.read();json.dump(['claude',q],open(os.environ['RT_DATA']+'/prompts.txt','a'),ensure_ascii=False);print(file=open(os.environ['RT_DATA']+'/prompts.txt','a'))
+m=a[a.index('--model')+1] if '--model' in a else 'opus'
+print(json.dumps(dict(type='system',subtype='init',model='claude-%s-9'%m)))
+t='測試重點：'+('預算五萬' if '預算五萬' in q else '一般') if '重點摘要' in q else '乙店，背景='+str('先前討論' in q)
+print(json.dumps(dict(type='result',result=t,usage=dict(input_tokens=5,output_tokens=5))))

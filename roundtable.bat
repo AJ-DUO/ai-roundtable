@@ -11,7 +11,7 @@ exit
 #PSSTART
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '1.6'
+$Version = '1.7'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 try { [Console]::OutputEncoding = $utf8 } catch {}
 try { [Console]::InputEncoding = $utf8 } catch {}
@@ -63,11 +63,11 @@ try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexExcepti
 if (-not $owned) { Write-Host '圓桌已經在另一個視窗執行了，不用再開一個。' -ForegroundColor Yellow; return }
 
 # ---------- 設定 ----------
-$cfg = @{ told=''; token=''; owner=[long]0; offset=[long]0; flow='table'; model=@{gpt='auto';claude='auto';gemini='auto'}; effort=@{gpt='auto';claude='auto';gemini='auto'}; prev=$null; way=@{gpt='web';claude='web';gemini='web'}; on=@{gpt=$true;claude=$true;gemini=$true} }
+$cfg = @{ cur=''; told=''; token=''; owner=[long]0; offset=[long]0; flow='table'; model=@{gpt='auto';claude='auto';gemini='auto'}; effort=@{gpt='auto';claude='auto';gemini='auto'}; prev=$null; way=@{gpt='web';claude='web';gemini='web'}; on=@{gpt=$true;claude=$true;gemini=$true} }
 if (Test-Path $cfgFile) {
   try {
     $j = [IO.File]::ReadAllText($cfgFile, $utf8) | ConvertFrom-Json
-    $cfg.token = "$($j.token)"; $cfg.owner = [long]$j.owner; $cfg.offset = [long]$j.offset; if ($j.flow) { $cfg.flow = "$($j.flow)" }; $cfg.told = "$($j.told)"
+    $cfg.token = "$($j.token)"; $cfg.owner = [long]$j.owner; $cfg.offset = [long]$j.offset; if ($j.flow) { $cfg.flow = "$($j.flow)" }; $cfg.told = "$($j.told)"; $cfg.cur = "$($j.cur)"
     foreach ($k in 'gpt','claude','gemini') { if ($j.model.$k) { $cfg.model[$k] = "$($j.model.$k)" }; if ($j.effort.$k) { $cfg.effort[$k] = "$($j.effort.$k)" } elseif ("$($j.level.$k)" -match '^(low|high)$') { $cfg.effort[$k] = "$($j.level.$k)" }; if ($j.way.$k) { $cfg.way[$k] = "$($j.way.$k)" }; if ($null -ne $j.on.$k) { $cfg.on[$k] = [bool]$j.on.$k } }
     if ($j.prev) { $cfg.prev=@{ model=@{}; effort=@{} }; foreach ($k in 'gpt','claude','gemini') { $cfg.prev.model[$k]="$($j.prev.model.$k)"; $cfg.prev.effort[$k]="$($j.prev.effort.$k)" } }
   } catch { Log '設定檔讀不出來，重新設定。' 'Yellow' }
@@ -325,16 +325,146 @@ function SyncBackup {
     if ($f.BaseName -match '^\d{8}-\d{6}$' -and -not (Test-Path -LiteralPath $to)) { Copy-Item -LiteralPath $f.FullName -Destination $to; $m++ }
   }
   try { if ($env:RT_SELF) { $p = Join-Path $backup 'AI圓桌會議.bat'; if ([IO.Path]::GetFullPath($env:RT_SELF) -ne [IO.Path]::GetFullPath($p)) { Copy-Item -LiteralPath $env:RT_SELF -Destination $p -Force } } } catch {}
+  try {
+    foreach ($f in Get-ChildItem -LiteralPath $topicDir -Filter '*.json') { $x = Join-Path $backup '話題'; $to = Join-Path $x $f.Name; if (-not (Test-Path -LiteralPath $to) -or (Get-Item -LiteralPath $to).LastWriteTimeUtc -lt $f.LastWriteTimeUtc) { BackupTopic $f.FullName } }
+    $x = Join-Path $backup '話題'
+    if (Test-Path -LiteralPath $x) { foreach ($f in Get-ChildItem -LiteralPath $x -Filter '*.json') { $to = Join-Path $topicDir $f.Name; if ($f.BaseName -match '^\d{8}-\d{6}$' -and -not (Test-Path -LiteralPath $to)) { Copy-Item -LiteralPath $f.FullName -Destination $to } } }
+  } catch { Log '話題備份沒有完成，筆電上的話題不受影響。' 'Yellow' }
   if ($n -or $m) { Log "備份：補存 $n 場到 E 槽，從 E 槽讀回 $m 場" 'Green' }
 }
 function LoadMeet($id) {
   if ($id -notmatch '^\d{8}-\d{6}$') { return $null }
   $f = Join-Path $meetDir "$id.json"; if (-not (Test-Path $f)) { return $null }
   $j = [IO.File]::ReadAllText($f, $utf8) | ConvertFrom-Json
-  $mt = @{ Id="$($j.Id)"; Topic="$($j.Topic)"; Time="$($j.Time)"; Final="$($j.Final)"; Chair="$($j.Chair)"; Round=[int]$j.Round; First=@{}; Review=@{}; Tags=@{}; Extra="$($j.Extra)" }
+  $mt = @{ Id="$($j.Id)"; Topic="$($j.Topic)"; Time="$($j.Time)"; Final="$($j.Final)"; Chair="$($j.Chair)"; Round=[int]$j.Round; Thread="$($j.Thread)"; First=@{}; Review=@{}; Tags=@{}; Extra="$($j.Extra)" }
   foreach ($p in 'First','Review') { if ($j.$p) { foreach ($q in $j.$p.PSObject.Properties) { $v=@{}; foreach ($z in $q.Value.PSObject.Properties) { $v[$z.Name]=$z.Value }; $mt[$p][$q.Name]=$v } } }
   if ($j.Tags) { foreach ($q in $j.Tags.PSObject.Properties) { $mt.Tags[$q.Name]="$($q.Value)" } }
   return $mt
+}
+# ---------- 話題（連續對話） ----------
+# 每個話題一個檔案：重點摘要 + 每一題的問題和結果。Done 是已經整理進重點的題數。
+$topicDir = Join-Path (Split-Path -Parent $meetDir) '話題'
+New-Item -ItemType Directory -Force -Path $topicDir | Out-Null
+$script:fix = ''
+function Cut($t, $n) { $t = "$t"; if ($t.Length -gt $n) { return $t.Substring(0, $n) + '…' }; return $t }
+function LoadTopic($id) {
+  if ("$id" -notmatch '^\d{8}-\d{6}$') { return $null }
+  $f = Join-Path $topicDir "$id.json"; if (-not (Test-Path -LiteralPath $f)) { return $null }
+  try {
+    $j = [IO.File]::ReadAllText($f, $utf8) | ConvertFrom-Json
+    $t = @{ Id="$($j.Id)"; Name="$($j.Name)"; Updated="$($j.Updated)"; Sum="$($j.Sum)"; Done=[int]$j.Done; By="$($j.By)"; Check="$($j.Check)"; Prev="$($j.Prev)"; PrevDone=[int]$j.PrevDone; Note="$($j.Note)"; Turns=@() }
+    foreach ($x in @($j.Turns)) { if ($x) { $t.Turns += @{ Id="$($x.Id)"; Q="$($x.Q)"; A="$($x.A)" } } }
+    return $t
+  } catch { return $null }
+}
+function BackupTopic($path) {
+  try {
+    if (-not (Test-Path -LiteralPath (Split-Path -Parent $backup))) { return }
+    $x = Join-Path $backup '話題'; if (-not (Test-Path -LiteralPath $x)) { New-Item -ItemType Directory -Force -Path $x -ErrorAction Stop | Out-Null }
+    Copy-Item -LiteralPath $path -Destination $x -Force -ErrorAction Stop
+  } catch { Log '話題沒有備份到 E 槽，筆電上仍有保存。' 'Yellow' }
+}
+function SaveTopic($t) {
+  $t.Updated = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+  $f = Join-Path $topicDir "$($t.Id).json"; SaveFile $f ($t | ConvertTo-Json -Depth 6); BackupTopic $f
+}
+function NewTopic($name) {
+  do { $id = Get-Date -Format 'yyyyMMdd-HHmmss'; if (Test-Path -LiteralPath (Join-Path $topicDir "$id.json")) { Start-Sleep 1; $id='' } } until ($id)
+  $n = ("$name" -replace '\s+',' ').Trim(); if (-not $n) { $n = '未命名' }
+  $t = @{ Id=$id; Name=(Cut $n 30); Updated=''; Sum=''; Done=0; By=''; Check=''; Prev=''; PrevDone=0; Note=''; Turns=@() }
+  SaveTopic $t; $cfg.cur=$id; SaveCfg; return $t
+}
+function MeetResult($mt) {
+  if ($mt.Final) { return $mt.Final }
+  $c=''; foreach ($m in $members) { if ($mt.First.ContainsKey($m.Key) -and $mt.First[$m.Key].Ok) { $c += "$($m.Name)：$(Cut $mt.First[$m.Key].Text 900)`n" } }
+  return $c.Trim()
+}
+# 記下這一題；同一題再議一輪時，更新成新的結論
+function AddTurn($t, $mt) {
+  $a = Cut (MeetResult $mt) 3000; if (-not $a) { return }
+  $hit = $t.Turns | Where-Object { $_.Id -eq $mt.Id } | Select-Object -First 1
+  if ($hit) { $hit.A = $a } else { $t.Turns += @{ Id=$mt.Id; Q=(Cut $mt.Topic 1000); A=$a } }
+  SaveTopic $t
+}
+# 找出這場會議屬於哪個話題；舊版的會議沒有話題，就用它開一個
+function TopicOf($mt) {
+  $t = LoadTopic $mt.Thread
+  if ($t) { $cfg.cur=$t.Id; SaveCfg } else { $t = NewTopic $mt.Topic; $mt.Thread=$t.Id; SaveMeet $mt; AddTurn $t $mt }
+  return $t
+}
+function TurnText($x, $n) { return "問：$(Cut $x.Q 300)`n結果：$(Cut $x.A $n)`n`n" }
+function TopicContext($t, $focus) {
+  $s = "長期話題：$($t.Name)`n"
+  if ($t.Sum) { $s += "目前重點：`n$($t.Sum)`n`n" }
+  $n = $t.Turns.Count; $rest=''; $left=4000
+  for ($i=$n-1; $i -ge $t.Done -and $i -ge 0; $i--) {
+    $len = 500; if ($i -eq $n-1) { $len = 1800 }
+    $x = TurnText $t.Turns[$i] $len; if ($x.Length -gt $left) { break }; $rest = $x + $rest; $left -= $x.Length
+  }
+  if ($rest) { $s += "最近的討論（由舊到新）：`n$rest" }
+  if ($focus -and $n -and $t.Turns[$n-1].Id -ne $focus) { $x = $t.Turns | Where-Object { $_.Id -eq $focus } | Select-Object -First 1; if ($x) { $s += "這次的問題是接著這一題問的：`n$(TurnText $x 1800)" } }
+  return $s.Trim()
+}
+# 一家寫重點，另一家對照原文檢查修正；最近 $keep 題保留原文。$redo 是回到整理前，換一家重寫
+function Digest($t, $keep, $note, $redo = $false) {
+  $base=$t.Sum; $from=$t.Done; $end=[Math]::Max($t.Done, $t.Turns.Count - $keep)
+  if ($redo) { $base=$t.Prev; $from=$t.PrevDone; $end=$t.Done; $note=$t.Note }
+  $new=''; $stop=$from
+  for ($i=$from; $i -lt $end -and $i -lt $t.Turns.Count; $i++) { $x = TurnText $t.Turns[$i] 1500; if ($new -and $new.Length + $x.Length -gt 14000) { break }; $new += $x; $stop=$i+1 }
+  if (-not $new -and -not $note) { return $false }
+  $src = "話題：$($t.Name)`n`n"
+  if ($base) { $src += "【原本的重點】`n$base`n`n" }
+  if ($new) { $src += "【新增的討論】`n$new" }
+  if ($note) { $src += "【使用者的更正，以這個為準】`n$note`n`n" }
+  $rule = '寫成繁體中文，600 字內，依序列出：目標與背景、使用者已決定的、已否決的和原因、AI 建議但使用者還沒決定的、還沒解決的、重要的數字和事實。沒有內容的項目省略。只寫資料裡出現過的內容，不要新增建議；使用者沒有明講同意的，不能寫成已決定。只輸出摘要本身，不需要上網。'
+  $order = @(Active | Sort-Object { if ($_.Key -eq $t.By) { 100 } else { Get-Random -Maximum 99 } })
+  $draft=''; $by=''; $check=''
+  foreach ($c in @($order | Select-Object -First 2)) {
+    $f = AskAll @{ $c.Key="以下是一位使用者和幾位 AI 的長期討論。請寫成更新後的重點摘要，讓 AI 下次能接著聊。`n`n$($src)$rule" } @{ $c.Key='chat' } (Limit 180) $null
+    if ($f[$c.Key].Ok -and $f[$c.Key].Text.Length -ge 5) { $draft=$f[$c.Key].Text; $by=$c.Key; break }
+  }
+  if (-not $draft) { return $false }
+  $o = @($order | Where-Object { $_.Key -ne $by }) | Select-Object -First 1
+  if ($o) {
+    $f = AskAll @{ $o.Key="請對照原始資料，檢查別人寫的重點摘要：補上漏掉的重要內容、改正寫錯的、刪掉資料裡沒有的、把沒有明講同意卻寫成已決定的改回未決定。然後輸出修正後的完整重點摘要，不要說明改了什麼。`n`n=== 原始資料 ===`n$($src)=== 待檢查的摘要 ===`n$draft`n`n=== 摘要的要求 ===`n$rule" } @{ $o.Key='chat' } (Limit 180) $null
+    # 檢查的那家失敗，或改完短得不合理，就保留原稿
+    if ($f[$o.Key].Ok -and $f[$o.Key].Text.Length -ge $draft.Length * 0.4) { $draft=$f[$o.Key].Text; $check=$o.Key }
+  }
+  $t.Prev=$base; $t.PrevDone=$from; $t.Note="$note"; $t.By=$by; $t.Check=$check
+  $t.Sum = Cut $draft 2500; $t.Done = $stop; SaveTopic $t; return $true
+}
+function AutoDigest($t) {
+  if (-not $t -or $t.Turns.Count - $t.Done -lt 7) { return }
+  $msg = SendMsg "🧠 正在整理「$($t.Name)」的重點，下次接著聊會用到…"
+  if (Digest $t 3 '') { EditMsg $msg '🧠 重點整理好了，請看一下有沒有漏掉或寫錯。'; ShowSum $t } else { EditMsg $msg '🧠 這次重點沒有整理成功，下一題會再試。討論內容都有保存。' }
+}
+function TopicKb { return ,@(,@((Btn '🆕 新話題' 't:new'), (Btn '🧵 話題清單' 't:ls:0'))) }
+function TopicLine($t) { return "🧵 $($t.Name)・第 $($t.Turns.Count) 題`n直接打字就會接著聊" }
+function ListTopics($mid, $skip) {
+  $all = @(Get-ChildItem -LiteralPath $topicDir -Filter '*.json' | Sort-Object LastWriteTimeUtc -Descending)
+  $kb=@(); $skip=[Math]::Max(0,[int]$skip)
+  foreach ($f in @($all | Select-Object -Skip $skip -First 8)) {
+    $t = LoadTopic $f.BaseName; if (-not $t) { continue }
+    $i=''; if ($t.Id -eq $cfg.cur) { $i='👉 ' }; $day=''; if ($t.Updated -match '^\d{4}-(\d\d)-(\d\d)') { $day="・$($Matches[1])/$($Matches[2])" }
+    $kb += ,@((Btn "$i$(Cut $t.Name 16)・$($t.Turns.Count) 題$day" "t:go:$($t.Id)"))
+  }
+  $row=@((Btn '🆕 新話題' 't:new')); if ($skip -gt 0) { $row += Btn '⬅️ 較新的' "t:ls:$($skip-8)" }; if ($all.Count -gt $skip+8) { $row += Btn '較舊的 ➡️' "t:ls:$($skip+8)" }
+  $kb += ,$row
+  $s = "🧵 話題清單`n`n點一個就能接著聊，👉 是目前的話題。"; if (-not $all.Count) { $s = '還沒有話題。直接輸入問題，就會自動開一個。' }
+  if ($mid) { EditMsg $mid $s $kb } else { [void](SendMsg $s $kb) }
+}
+function StartTopic($name) {
+  $script:pending=$null; $script:fix=''
+  if ($name) { $t = NewTopic $name; [void](SendMsg "🆕 已開新話題「$($t.Name)」，請輸入第一個問題。") }
+  else { $cfg.cur=''; SaveCfg; [void](SendMsg "🆕 好，下一個問題會開新話題，前面聊的不會帶進來。`n`n之後想回去，傳 /topics。") }
+}
+function ShowSum($t) {
+  if (-not $t) { [void](SendMsg '目前沒有進行中的話題。傳 /topics 選一個，或直接輸入問題。'); return }
+  $s = "🧠 「$($t.Name)」的重點`n`n"; if ($t.Sum) { $s += $t.Sum; if ($t.By) { $s += "`n`n── $((M $t.By).Name) 整理"; if ($t.Check) { $s += "，$((M $t.Check).Name) 檢查" } else { $s += '，沒有另一家檢查' }; $s += ' ──' } } else { $s += '還沒整理。題數不多時，三家會直接看最近的討論內容；第 7 題後會自動整理。' }
+  $n = $t.Turns.Count - $t.Done; if ($t.Sum -and $n) { $s += "`n`n（另外最近 $n 題還沒寫進重點，三家會直接看原文）" }
+  $row=@(); if ($n) { $row += Btn '🧠 現在整理' "t:dg:$($t.Id)" }; $row += Btn '✏️ 補充或更正' "t:fx:$($t.Id)"
+  $kb = @(,$row); if ($t.Sum -and $t.By) { $kb += ,@((Btn '🔄 換一家重做' "t:rd:$($t.Id)")) }
+  [void](SendMsg $s $kb)
 }
 function Active { return @($members | Where-Object { $_.Ready -and $cfg.on[$_.Key] }) }
 function NewId { do { $id = Get-Date -Format 'yyyyMMdd-HHmmss'; if (Test-Path (Join-Path $meetDir "$id.json")) { Start-Sleep 1; $id='' } } until ($id); return $id }
@@ -362,6 +492,7 @@ function MeetKb($mt) {
   if ($view.Count -ge 2) { $n = '💬 請他們互評＋總結'; if ($mt.Round -gt 0) { $n = '🔁 再議一輪' }; $row += Btn $n "m:$id" }
   if ($row.Count) { $kb += ,$row }
   $kb += ,@((Btn '➡️ 接著問三家' "n:$id"), (Btn '📄 匯出 TXT' "x:$id"))
+  $kb += ,@((Btn '🆕 新話題' 't:new'), (Btn '🧵 話題清單' 't:ls:0'))
   return ,$kb
 }
 function Discuss($mt, $msg) {
@@ -397,18 +528,19 @@ function Report($mt, $msg, $secs) {
   elseif ($mt.Round -gt 0) { $t += "`n結論整理失敗，可以直接看各家原文，或按「再議一輪」。`n`n" }
   else { $ok = @($members | Where-Object { $mt.First.ContainsKey($_.Key) -and $mt.First[$_.Key].Ok }); foreach ($m in $ok) { $t += "`n$($m.Icon) $($m.Name)`n$($mt.First[$m.Key].Text)`n" }; if (-not $ok.Count) { $t += "`n這次沒有任何一家能回答。`n" }; $t += "`n" }
   $t += Roll $mt
+  $tp = LoadTopic $mt.Thread; if ($tp -and $tp.Id -eq $cfg.cur) { $t += "`n`n$(TopicLine $tp)" }
   [void](SendMsg $t (MeetKb $mt))
   if ($msg) { [void](Tg 'deleteMessage' @{ chat_id=$cfg.owner; message_id=$msg }) }
 }
-function HoldMeeting($topic, $extra, $keys, $flow = $cfg.flow) {
+function HoldMeeting($topic, $extra, $keys, $flow = $cfg.flow, $thread = $null) {
   $act = Active; if ($keys) { $act = @($members | Where-Object { $_.Ready -and $keys -contains $_.Key }) }
   if (-not $act.Count) { [void](SendMsg '目前沒有可以出席的 AI。輸入 /settings 打開成員，或到筆電檢查登入。'); return }
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $names = ($act | ForEach-Object { $_.Name }) -join '、'
   $msg = SendMsg "✅ 已收件，正在請 $names 各自回答…"
   Log "新題目，出席：$names" 'Cyan'
-  $mt = @{ Id=(NewId); Topic=$topic; Extra=$extra; Time=(Get-Date -Format 'yyyy-MM-dd HH:mm'); First=@{}; Review=@{}; Tags=@{}; Round=0; Final=''; Chair='' }
-  $p=@{}; $w=@{}; $bg=''; if ($extra) { $bg="先前討論的背景：`n$extra`n`n" }
+  $mt = @{ Id=(NewId); Thread="$($thread.Id)"; Topic=$topic; Extra=$extra; Time=(Get-Date -Format 'yyyy-MM-dd HH:mm'); First=@{}; Review=@{}; Tags=@{}; Round=0; Final=''; Chair='' }
+  $p=@{}; $w=@{}; $bg=''; if ($extra) { $bg="先前討論的背景（供參考，請接著聊；背景可能有錯，發現問題要指出來）：`n$extra`n`n" }
   $len = '300 字內寫出：結論、關鍵依據、最大疑點。網址另列，不算字數。'
   if ($flow -eq 'each' -or $keys) { $len = '照題目需要的長度回答，寫出查到的內容、你自己的看法和理由，最多 800 字；簡單的問題簡短回答就好。網址另列，不算字數。' }
   foreach ($m in $act) {
@@ -419,6 +551,7 @@ function HoldMeeting($topic, $extra, $keys, $flow = $cfg.flow) {
   $mt.First = AskAll $p $w (Limit 240) { param($a,$b) EditMsg $msg "✅ 已收件，各自回答中…（$a/$b）" }
   SaveMeet $mt
   if ($act.Count -ge 2 -and $flow -eq 'table' -and -not $keys) { [void](Discuss $mt $msg); SaveMeet $mt }
+  if ($thread) { AddTurn $thread $mt }
   Report $mt $msg ([int]$sw.Elapsed.TotalSeconds)
   [void](Backup $mt)
   Log "完成（$([int]$sw.Elapsed.TotalSeconds) 秒）" 'Green'
@@ -430,12 +563,6 @@ function MeetTxt($mt) {
   foreach ($m in $members) { if ($mt.Review.ContainsKey($m.Key) -and $mt.Review[$m.Key].Ok) { $t += "== $($m.Name) 的互評 ==`n$($mt.Review[$m.Key].Text)`n`n" } }
   return (Clean $t)
 }
-function Context($mt) {
-  $c = $mt.Final; if (-not $c) { foreach ($m in $members) { if ($mt.First.ContainsKey($m.Key) -and $mt.First[$m.Key].Ok) { $c += "$($m.Name)：$($mt.First[$m.Key].Text)`n" } } }
-  if ($c.Length -gt 3000) { $c = $c.Substring(0,3000) }
-  return "上一題：$($mt.Topic)`n上一題的結果：$c"
-}
-
 # ---------- 選單 ----------
 function ShortModel($k) { return ((ModelName $k) -replace '^(GPT-|Gemini )','' -replace ' 最新版$','') }
 function SetText($note) {
@@ -538,6 +665,11 @@ $help = @"
 
 直接傳問題，三家就會各自回答、匿名互評，再給你一份結論。
 
+接著聊：直接打字，三家都記得這個話題聊過什麼，關機後也一樣。
+/new 開新話題，例：/new 旅行計畫
+/topics 話題清單，回到以前的話題
+/sum 看或更正這個話題的重點
+
 只問一家：開頭打 @gpt、@claude 或 @gemini
 例：@claude 這句話怎麼改比較好？
 
@@ -628,12 +760,22 @@ function GoSleep($age) {
 }
 function CancelKb { return ,@(,@((Btn '✖️ 取消' 'c'))) }
 function CancelAll {
-  $had = $script:pending -or $script:oneTop -or $script:oneFlow
-  $script:pending=$null; $script:oneTop=$false; $script:oneFlow=''
+  $had = $script:pending -or $script:fix -or $script:oneTop -or $script:oneFlow
+  $script:pending=$null; $script:fix=''; $script:oneTop=$false; $script:oneFlow=''
   if ($had) { return '✖️ 已取消，下一題照原本的設定。' }; return '目前沒有需要取消的，下一題照原本的設定。'
 }
 function OnText($text, $age = 0) {
   if ($text -match '^/cancel\b') { [void](SendMsg (CancelAll)); return }
+  $fixId = $script:fix; $script:fix=''
+  if ($fixId -and $text -notmatch '^/') {
+    $t = LoadTopic $fixId; if (-not $t) { [void](SendMsg '找不到這個話題。'); return }
+    $msg = SendMsg '🧠 正在更新重點…'
+    if (Digest $t 0 $text) { EditMsg $msg '🧠 重點已更新。'; ShowSum $t } else { EditMsg $msg '這次沒有更新成功，原本的重點沒有變。請按「補充或更正」再試一次。' }
+    return
+  }
+  if ($text -match '^/new(?:@\w+)?(?:\s+([\s\S]+))?$') { $n = "$($Matches[1])".Trim(); if ($n.Length -gt 30) { $cfg.cur=''; SaveCfg; $script:pending=$null; $text = $n } else { StartTopic $n; return } }
+  if ($text -match '^/topics\b') { $script:pending=$null; ListTopics 0 0; return }
+  if ($text -match '^/sum\b') { $script:pending=$null; ShowSum (LoadTopic $cfg.cur); return }
   if ($text -match '^/(start|help)\b') { $script:pending=$null; [void](SendMsg $help); return }
   if ($text -match '^/update\b') { $script:pending=$null; CheckUpdate $true; return }
   if ($text -match '^/sleep\b') { $script:pending=$null; GoSleep $age; return }
@@ -655,12 +797,17 @@ function OnText($text, $age = 0) {
   $pend=$script:pending; $script:pending=$null
   $keys=$null
   if ($text -match '^@(gpt|chatgpt|claude|gemini)\s*[:：,，]?\s*([\s\S]*)$') { $k=$Matches[1].ToLower(); $text=$Matches[2].Trim(); if ($k -eq 'chatgpt') { $k='gpt' }; $keys=@($k); if (-not $text) { [void](SendMsg '名字後面請接問題，例如：@claude 你怎麼看？'); return } }
-  $extra=''
-  if ($pend) { $mt = LoadMeet $pend.Id; if ($mt) { $extra = Context $mt; if (-not $keys -and $pend.Key -ne 'all') { $keys=@($pend.Key) } } }
+  if (-not (Active).Count -and -not $keys) { [void](SendMsg '目前沒有可以出席的 AI。輸入 /settings 打開成員，或到筆電檢查登入。'); return }
+  $tp=$null; $focus=''
+  if ($pend) { $mt = LoadMeet $pend.Id; if ($mt) { $tp = TopicOf $mt; $focus=$mt.Id; if (-not $keys -and $pend.Key -ne 'all') { $keys=@($pend.Key) } } }
+  if (-not $tp) { $tp = LoadTopic $cfg.cur }
+  if (-not $tp) { $tp = NewTopic $text }
+  $extra=''; if ($tp.Turns.Count) { $extra = TopicContext $tp $focus }
   if ($top) {
     $keep = Snap
-    try { SetTop; [void](SendMsg '🚀 這一題用最高設定，可能要等好幾分鐘。'); HoldMeeting $text $extra $keys $flow } finally { Apply $keep }
-  } else { HoldMeeting $text $extra $keys $flow }
+    try { SetTop; [void](SendMsg '🚀 這一題用最高設定，可能要等好幾分鐘。'); HoldMeeting $text $extra $keys $flow $tp } finally { Apply $keep }
+  } else { HoldMeeting $text $extra $keys $flow $tp }
+  AutoDigest $tp
 }
 function OnButton($cb) {
   [void](Tg 'answerCallbackQuery' @{ callback_query_id="$($cb.id)" })
@@ -688,6 +835,21 @@ function OnButton($cb) {
     }
     SaveCfg; EditMsg $mid (SetText $note) (SetKb); return
   }
+  if ($d[0] -eq 't') {
+    if ($d[1] -eq 'new') { StartTopic ''; return }
+    if ($d[1] -eq 'ls') { $n=0; [void][int]::TryParse("$($d[2])",[ref]$n); $own = "$($cb.message.text)" -match '^(🧵 話題清單|還沒有話題)'; if ($own) { ListTopics $mid $n } else { ListTopics 0 $n }; return }
+    $t = LoadTopic "$($d[2])"; if (-not $t) { [void](SendMsg '找不到這個話題。'); return }
+    if ($d[1] -eq 'go') {
+      $script:pending=$null; $script:fix=''; $cfg.cur=$t.Id; SaveCfg
+      $s = "🧵 已切換到「$($t.Name)」，直接打字就會接著聊。"; if ($t.Turns.Count) { $s += "`n`n上次問到：$(Cut $t.Turns[$t.Turns.Count-1].Q 200)" }
+      [void](SendMsg $s @(,@((Btn '🧠 看重點' "t:sm:$($t.Id)"), (Btn '🧵 話題清單' 't:ls:0'))))
+    }
+    if ($d[1] -eq 'sm') { ShowSum $t }
+    if ($d[1] -eq 'fx') { $script:pending=$null; $script:fix=$t.Id; [void](SendMsg '要補充或更正什麼？直接輸入就好，例：預算改成 5 萬，已決定先做手機版。' (CancelKb)) }
+    if ($d[1] -eq 'rd') { $msg = SendMsg '🔄 換一家重新整理中…'; if (Digest $t 0 '' $true) { EditMsg $msg '🔄 重做好了。'; ShowSum $t } else { EditMsg $msg '這次沒有重做成功，原本的重點沒有變。' } }
+    if ($d[1] -eq 'dg') { $msg = SendMsg '🧠 正在整理重點…'; if (Digest $t 0 '') { EditMsg $msg '🧠 整理好了。'; ShowSum $t } else { EditMsg $msg '這次沒有整理成功，或沒有新的內容要整理。' } }
+    return
+  }
   if ($d[0] -eq 'c') { EditMsg $mid (CancelAll); return }
   if ($d[0] -eq 'u') { if ("$($d[1])" -eq 'no') { EditMsg $mid '好，先不更新。想更新時傳 /update。' } else { DoUpdate $mid }; return }
   if ($d[0] -eq 'l') {
@@ -701,11 +863,11 @@ function OnButton($cb) {
     'v' { [void](SendMsg "$($who.Icon) $($who.Name) 的完整回答`n`n$($mt.First[$who.Key].Text)") }
     'r' { $t="💬 第 $($mt.Round) 輪互評`n"; foreach ($m in $members) { if ($mt.Review.ContainsKey($m.Key)) { if ($mt.Review[$m.Key].Ok) { $x=$mt.Review[$m.Key].Text } else { $x='未參加' }; $t += "`n$($m.Icon) $($m.Name)（回答$($mt.Tags[$m.Key])）`n$x`n" } }; [void](SendMsg $t) }
     'x' { SendTxt "roundtable_$($mt.Id).txt" (MeetTxt $mt) '📄 會議紀錄' }
-    'a' { $script:pending=@{ Id=$mt.Id; Key=$who.Key }; [void](SendMsg "要問 $($who.Name) 什麼？直接輸入就好，它會記得這一題的結論。" (CancelKb)) }
-    'n' { $script:pending=@{ Id=$mt.Id; Key='all' }; [void](SendMsg '要接著問三家什麼？直接輸入就好，他們會記得這一題的結論。' (CancelKb)) }
+    'a' { $script:fix=''; $script:pending=@{ Id=$mt.Id; Key=$who.Key }; [void](SendMsg "要問 $($who.Name) 什麼？直接輸入就好，它會記得這個話題。" (CancelKb)) }
+    'n' { $script:fix=''; $script:pending=@{ Id=$mt.Id; Key='all' }; [void](SendMsg '要接著問三家什麼？直接輸入就好，他們會記得這個話題。' (CancelKb)) }
     'm' {
       $sw=[Diagnostics.Stopwatch]::StartNew(); $msg = SendMsg '💬 開始討論…'
-      if (Discuss $mt $msg) { SaveMeet $mt; Report $mt $msg ([int]$sw.Elapsed.TotalSeconds); [void](Backup $mt) } else { EditMsg $msg '目前能出席的不到兩家，沒辦法再議。' }
+      if (Discuss $mt $msg) { SaveMeet $mt; $t = LoadTopic $mt.Thread; if ($t) { AddTurn $t $mt }; Report $mt $msg ([int]$sw.Elapsed.TotalSeconds); [void](Backup $mt) } else { EditMsg $msg '目前能出席的不到兩家，沒辦法再議。' }
     }
   }
 }
@@ -789,11 +951,14 @@ try {
         try { $l=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Startup')) 'AI Roundtable.lnk')); $l.TargetPath=$env:RT_SELF; $l.WindowStyle=7; $l.Save(); Write-Host '已開啟。請不要移動這個檔案；要取消就刪掉啟動資料夾裡的「AI Roundtable」。' -ForegroundColor Green } catch { Write-Host '設定失敗，之後手動開啟就好。' -ForegroundColor Yellow }
       }
     }
-  } else { [void](SendMsg "🟢 圓桌已上線，出席：$((Active | ForEach-Object { $_.Name }) -join '、')") }
+  } else {
+    $s = "🟢 圓桌已上線，出席：$((Active | ForEach-Object { $_.Name }) -join '、')"; $t = LoadTopic $cfg.cur; if ($t) { $s += "`n`n🧵 目前話題：$($t.Name)`n直接打字就會接著聊" }
+    [void](SendMsg $s (TopicKb))
+  }
 
   Write-Host "`n圓桌執行中，可以用手機傳訊息給 @$bot。要結束就關掉這個視窗。" -ForegroundColor Green
   KeepAwake
-  [void](Tg 'setMyCommands' @{ commands=@(@{command='max';description='這一題全部用最高，問完自動恢復'},@{command='each';description='這一題各自回答，不互評'},@{command='table';description='這一題開圓桌（互評＋總結）'},@{command='settings';description='設定出席、模型、思考、是否上網'},@{command='cancel';description='取消剛才的選擇'},@{command='sleep';description='讓筆電睡眠'},@{command='update';description='更新圓桌'},@{command='status';description='看連線狀態'},@{command='help';description='使用說明'}) })
+  [void](Tg 'setMyCommands' @{ commands=@(@{command='new';description='開新話題'},@{command='topics';description='話題清單，接著聊以前的'},@{command='sum';description='看或更正這個話題的重點'},@{command='max';description='這一題全部用最高，問完自動恢復'},@{command='each';description='這一題各自回答，不互評'},@{command='table';description='這一題開圓桌（互評＋總結）'},@{command='settings';description='設定出席、模型、思考、是否上網'},@{command='cancel';description='取消剛才的選擇'},@{command='sleep';description='讓筆電睡眠'},@{command='update';description='更新圓桌'},@{command='status';description='看連線狀態'},@{command='help';description='使用說明'}) })
   Write-Host '更新模型清單…'; SyncModels
   if (Test-Path -LiteralPath $updPending) { Remove-Item -LiteralPath $updPending -Force; [void](SendMsg "✅ 已更新到 v$Version。") }
   if (Test-Path -LiteralPath $updFailed) { $bad=[IO.File]::ReadAllText($updFailed).Trim(); Remove-Item -LiteralPath $updFailed -Force; $cfg.told=$bad; SaveCfg; [void](SendMsg "⚠️ v$bad 打不開，已自動換回 v$Version，可以照常使用。請把這則訊息告訴 Claude。") }
