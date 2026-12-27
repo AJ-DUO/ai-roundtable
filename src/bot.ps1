@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '2.6'
+$Version = '2.7'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 try { [Console]::OutputEncoding = $utf8 } catch {}
 try { [Console]::InputEncoding = $utf8 } catch {}
@@ -585,7 +585,7 @@ function LoadTopic($id) {
   $f = Join-Path $topicDir "$id.json"; if (-not (Test-Path -LiteralPath $f)) { return $null }
   try {
     $j = [IO.File]::ReadAllText($f, $utf8) | ConvertFrom-Json
-    $t = @{ Id="$($j.Id)"; Name="$($j.Name)"; Updated="$($j.Updated)"; Sum="$($j.Sum)"; Done=[int]$j.Done; By="$($j.By)"; Check="$($j.Check)"; Prev="$($j.Prev)"; PrevDone=[int]$j.PrevDone; Note="$($j.Note)"; Turns=@() }
+    $t = @{ Id="$($j.Id)"; Name="$($j.Name)"; Named=($j.Named -eq $true); Updated="$($j.Updated)"; Sum="$($j.Sum)"; Done=[int]$j.Done; By="$($j.By)"; Check="$($j.Check)"; Prev="$($j.Prev)"; PrevDone=[int]$j.PrevDone; Note="$($j.Note)"; Turns=@() }
     foreach ($x in @($j.Turns)) { if ($x) { $t.Turns += @{ Id="$($x.Id)"; Q="$($x.Q)"; A="$($x.A)" } } }
     return $t
   } catch { return $null }
@@ -602,21 +602,25 @@ function SaveTopic($t) {
   $f = Join-Path $topicDir "$($t.Id).json"; SaveFile $f ($t | ConvertTo-Json -Depth 6); BackupTopic $f
 }
 function RawName($q) { $n = ("$q".Trim() -split "`r?`n")[0].Trim(); if (-not $n) { $n = '未命名' }; return (Cut $n 30) }
-# 名稱還是第一題的開頭（使用者沒取名），而且太長，就需要取短名稱
-function NeedName($t, $q) { if ($t.Turns.Count) { $q = $t.Turns[0].Q }; return ($t.Name.Length -gt 10 -and $t.Name -ceq (RawName $q)) }
-function NewTopic($name) {
+# 使用者沒取名，名稱還是第一題的開頭而且太長，就需要取短名稱。舊版會把分行接成空格，所以比對時不看空白
+function NeedName($t, $q) {
+  if ($t.Named) { return $false }
+  if ($t.Turns.Count) { $q = $t.Turns[0].Q }
+  return ($t.Name.Length -gt 10 -and ("$q" -replace '\s','').StartsWith(($t.Name -replace '\s|…$',''), [StringComparison]::Ordinal))
+}
+function NewTopic($name, $named = $false) {
   do { $id = Get-Date -Format 'yyyyMMdd-HHmmss'; if (Test-Path -LiteralPath (Join-Path $topicDir "$id.json")) { Start-Sleep 1; $id='' } } until ($id)
-  $t = @{ Id=$id; Name=(RawName $name); Updated=''; Sum=''; Done=0; By=''; Check=''; Prev=''; PrevDone=0; Note=''; Turns=@() }
+  $t = @{ Id=$id; Name=(RawName $name); Named=$named; Updated=''; Sum=''; Done=0; By=''; Check=''; Prev=''; PrevDone=0; Note=''; Turns=@() }
   SaveTopic $t; $cfg.cur=$id; SaveCfg; return $t
 }
 function MeetResult($mt) {
   if ($mt.Final) { return $mt.Final }
-  $c=''; foreach ($m in $members) { if ($mt.First.ContainsKey($m.Key) -and $mt.First[$m.Key].Ok) { $c += "$($m.Name)：$(Cut $mt.First[$m.Key].Text 1500)`n" } }
+  $c=''; foreach ($m in $members) { if ($mt.First.ContainsKey($m.Key) -and $mt.First[$m.Key].Ok) { $c += "$($m.Name)：$(Cut $mt.First[$m.Key].Text 2500)`n" } }
   return $c.Trim()
 }
 # 記下這一題；同一題再議一輪時，更新成新的結論
 function AddTurn($t, $mt) {
-  $a = Cut (MeetResult $mt) 5000; if (-not $a) { return }
+  $a = Cut (MeetResult $mt) 8000; if (-not $a) { return }
   $hit = $t.Turns | Where-Object { $_.Id -eq $mt.Id } | Select-Object -First 1
   if ($hit) { $hit.A = $a } else { $t.Turns += @{ Id=$mt.Id; Q=(Cut $mt.Topic 6000); A=$a } }
   if ($mt.Title -and (NeedName $t '')) { $t.Name = $mt.Title }
@@ -685,7 +689,7 @@ function AutoDigest($t) {
 }
 function TopicKb { return ,@(,@((Btn '🆕 新話題' 't:new'), (Btn '🧵 話題清單' 't:ls:0'))) }
 function TopicLine($t) {
-  $s = "🧵 第 $($t.Turns.Count) 題"; if (-not (NeedName $t '')) { $s = "🧵 $($t.Name)・第 $($t.Turns.Count) 題" }
+  $s = "🧵 第 $($t.Turns.Count) 題"
   if ($t.Turns.Count -le 1) { $s += "`n直接打字就會接著聊" }
   return $s
 }
@@ -711,7 +715,7 @@ function ListTopics($mid, $skip) {
 }
 function StartTopic($name) {
   $script:pending=$null; $script:fix=''
-  if ($name) { $t = NewTopic $name; [void](SendMsg "🆕 已開新話題「$($t.Name)」，請輸入第一個問題。") }
+  if ($name) { $t = NewTopic $name $true; [void](SendMsg "🆕 已開新話題「$($t.Name)」，請輸入第一個問題。") }
   else { $cfg.cur=''; SaveCfg; [void](SendMsg "🆕 好，下一個問題會開新話題，前面聊的不會帶進來。`n`n之後想回去，傳 /topics。") }
 }
 function ShowSum($t) {
@@ -762,7 +766,7 @@ function Discuss($mt, $msg) {
   $mt.Round++
   EditMsg $msg "💬 第 $($mt.Round) 輪互評中…" (StopKb)
   $p=@{}; $w=@{}
-  foreach ($m in $in) { $w[$m.Key]='chat'; $p[$m.Key]="$($extra)問題：$($mt.Topic)`n`n以下是幾份匿名回答：`n`n$blind$old`n你的回答是「回答$($mt.Tags[$m.Key])」。400 字內：先指出使用者問的事或條件有哪些沒被回答到，再指出最重要的異議和證據，並說明你有沒有改變結論。沒有遺漏或異議就直接說沒有，不要硬找。不需要上網。" }
+  foreach ($m in $in) { $w[$m.Key]='chat'; $p[$m.Key]="$($extra)問題：$($mt.Topic)`n`n以下是幾份匿名回答：`n`n$blind$old`n你的回答是「回答$($mt.Tags[$m.Key])」。600 字內：先指出使用者問的事或條件有哪些沒被回答到，再指出最重要的異議和證據，並說明你有沒有改變結論。沒有遺漏或異議就直接說沒有，不要硬找。不需要上網。" }
   $rv = AskAll $p $w (Limit 300) { param($a,$b) EditMsg $msg "💬 第 $($mt.Round) 輪互評中…（$a/$b）" (StopKb) }
   $mt.Review=$rv; $notes=''
   foreach ($m in $in) { if ($rv[$m.Key].Ok) { $notes += "【$($mt.Tags[$m.Key])的互評】`n$($rv[$m.Key].Text)`n`n" } else { $notes += "【$($mt.Tags[$m.Key])】未參加互評`n`n" } }
@@ -772,7 +776,7 @@ function Discuss($mt, $msg) {
   if ($th -and (NeedName $th $mt.Topic)) { $name = "`n`n結論寫完後另起一行，只寫「話題名稱：」加上這個話題的短名稱，10 個字以內。"; if ($th.Turns.Count) { $name += "這個話題的第一題是：$(Cut $th.Turns[0].Q 300)" } }
   foreach ($c in @($order | Select-Object -First 2)) {
     EditMsg $msg "📝 $($c.Name) 整理結論中…" (StopKb)
-    $q = "$($extra)問題：$($mt.Topic)`n`n$blind$notes`n請統整成給一般人看的結論，不要偏袒任何一份，也不要提到甲乙丙的代號。不要複述題目，開頭用 3 行內直接給最重要的答案。接著照使用者問的順序逐項回答，每項寫出具體的建議（名稱、地點、價格、時間、做法等，回答裡有的才寫），並對照他開的條件。然後視需要寫：幾份回答不一致的地方、還沒查清的、需要他決定的事，沒有就省略。寫完前對照原題檢查一次，漏掉的補上；大家都沒回答到的，直接寫沒查到，不要自己編。引用同一個網頁只算一份來源，重要來源附網址。簡單的問題幾句話就好；複雜的最多 2000 字，不要灌水，也不要為了縮短而省略具體內容。不需要上網。$name"
+    $q = "$($extra)問題：$($mt.Topic)`n`n$blind$notes`n請統整成給一般人看的結論，不要偏袒任何一份，也不要提到甲乙丙的代號。不要複述題目，開頭用 3 行內直接給最重要的答案。接著照使用者問的順序逐項回答，每項寫出具體的建議（名稱、地點、價格、時間、做法等，回答裡有的才寫），並對照他開的條件。然後視需要寫：幾份回答不一致的地方、還沒查清的、需要他決定的事，沒有就省略。寫完前對照原題檢查一次，漏掉的補上；大家都沒回答到的，直接寫沒查到，不要自己編。引用同一個網頁只算一份來源，重要來源附網址。簡單的問題幾句話就好；複雜的最多 3000 字，不要灌水，也不要為了縮短而省略具體內容。不需要上網。$name"
     $f = AskAll @{ $c.Key=$q } @{ $c.Key='chat' } (Limit 360) $null
     $mt.Chair=$c.Key
     if ($f[$c.Key].Ok) { $mt.Final=$f[$c.Key].Text; $mt.FinalUse=@{ In=$f[$c.Key].In; Out=$f[$c.Key].Out }; if ($name) { TakeTitle $mt }; break }
@@ -799,7 +803,7 @@ function HoldMeeting($topic, $extra, $keys, $flow = $cfg.flow, $thread = $null) 
   Log "新題目，出席：$names" 'Cyan'
   $mt = @{ Id=(NewId); Thread="$($thread.Id)"; Topic=$topic; Extra=$extra; Time=(Get-Date -Format 'yyyy-MM-dd HH:mm'); First=@{}; Review=@{}; Tags=@{}; Round=0; Final=''; Chair='' }
   $p=@{}; $w=@{}; $bg=''; if ($extra) { $bg="先前討論的背景（供參考，請接著聊；背景可能有錯，發現問題要指出來）：`n$extra`n`n" }
-  $max = 1500; if ($flow -eq 'each' -or $keys) { $max = 2000 }
+  $max = 2000; if ($flow -eq 'each' -or $keys) { $max = 3000 }
   $len = "先找出使用者問了哪幾件事、開了哪些條件，再照順序逐項回答，一項都不要漏，但不要複述題目；建議要符合他說過的條件，不符合的要講明。開頭先用 3 行內寫最重要的答案，再寫各項的具體內容、依據和最大疑點。哪一項沒查到就直說沒查到，不要跳過。簡單的問題幾句話就好，不要硬拆項目；複雜的最多 $max 字，不要灌水。網址另列，不算字數。"
   foreach ($m in $act) {
     $w[$m.Key]=$cfg.way[$m.Key]
@@ -1064,7 +1068,7 @@ function OnText($text, $age = 0) {
     $t = LoadTopic $fixId.Substring(5); if (-not $t) { [void](SendMsg '找不到這個話題。'); return }
     $n = ($text.Trim() -split "`r?`n")[0].Trim()
     if ($n.Length -gt 20) { $script:fix=$fixId; [void](SendMsg '名字太長了，請在 20 個字以內，再輸入一次。' (CancelKb)); return }
-    $t.Name=$n; SaveTopic $t; [void](SendMsg "✏️ 已改名為「$n」。" (TopicKb)); return
+    $t.Name=$n; $t.Named=$true; SaveTopic $t; [void](SendMsg "✏️ 已改名為「$n」。" (TopicKb)); return
   }
   if ($fixId -and $text -notmatch '^/') {
     $t = LoadTopic $fixId; if (-not $t) { [void](SendMsg '找不到這個話題。'); return }

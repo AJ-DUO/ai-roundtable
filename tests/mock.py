@@ -1,3 +1,4 @@
+import os
 import json,time,threading,sys,re
 from http.server import *
 polls=[0];multi=[0];log=[];ups=[];uid=[100];mid=[0];done=threading.Event()
@@ -93,8 +94,8 @@ elif sc=='upd':
   cb(d[0]['callback_data']);k=sys.argv[4]
   if k=='upd_ok':
     ck('更新成功',wait(txt('已更新到 v9.9',n)));n2=len(log);msg('/update');ck('已是最新',wait(txt('已經是最新版 v9.9',n2)));msg('/status');ck('更新後正常',wait(txt('v9.9 執行中',n2)));ck('只更新一次',str(log).count('正在重新啟動')==1)
-  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.6',n)));msg('/status');ck('換回後正常',wait(txt('v2.6 執行中',n)))
-  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.6 執行中',n)))
+  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.7',n)));msg('/status');ck('換回後正常',wait(txt('v2.7 執行中',n)))
+  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.7 執行中',n)))
   if k=='upd_head': ck('擋下啟動方式不同',wait(txt('需要手動下載',n)))
 elif sc=='cancel':
   n=len(log);msg('連結題第一行很長很長很長很長很長很長很長很長很長很長\n第二行不要出現');r=wait(lambda e:e in log[n:] and '📋' in str(e[1].get('text','')));t=r[1]['text'];print(t[:160]);ck('標題只留一行','第二行' not in t and len(t.split('\n')[0])<=28)
@@ -136,10 +137,10 @@ elif sc in('topic','topic2'):
     n=len(log);k=len(P());msg(q);r=wait(lambda e:e in log[n:] and '📋' in str(e[1].get('text','')),20);return r and r[1],[p for p in P()[k:] if '問題：'+q in p[1]]
   if sc=='topic':
     msg('/new YT創遊戲');ck('命名話題',wait(txt('已開新話題「YT創遊戲」')))
-    r,p=ask('第一題蘋果');ck('第一題無背景',len(p)==7 and not any('先前討論' in x[1] for x in p));ck('顯示話題','YT創遊戲・第 1 題' in r['text'])
+    r,p=ask('第一題蘋果');ck('第一題無背景',len(p)==7 and not any('先前討論' in x[1] for x in p));ck('顯示話題','🧵 第 1 題' in r['text'])
     r,p=ask('第二題香蕉');ck('七次呼叫都帶前文',len(p)==7 and all('第一題蘋果' in x[1] for x in p));i=[b['callback_data'] for x in r['reply_markup']['inline_keyboard'] for b in x][0].split(':')[1]
-    n=len(log);cb('t:new');wait(txt('開新話題，前面',n));r,p=ask('別的事情橘子');ck('新話題不混',r and '橘子・第 1 題' in r['text'] and not any('香蕉' in x[1] for x in p))
-    n=len(log);cb('n:%s'%i);wait(txt('記得這個話題',n));r,p=ask('第三題葡萄');ck('舊按鈕回到原話題','YT創遊戲・第 3 題' in r['text'] and '香蕉' in p[0][1] and '橘子' not in p[0][1])
+    n=len(log);cb('t:new');wait(txt('開新話題，前面',n));r,p=ask('別的事情橘子');ck('新話題不混',r and '🧵 第 1 題' in r['text'] and not any('香蕉' in x[1] for x in p))
+    n=len(log);cb('n:%s'%i);wait(txt('記得這個話題',n));r,p=ask('第三題葡萄');ck('舊按鈕回到原話題','🧵 第 3 題' in r['text'] and '香蕉' in p[0][1] and '橘子' not in p[0][1])
     for q in ['第四題','第五題','第六題']: ask(q)
     n=len(log);r,p=ask('第七題');ck('自動整理重點',wait(txt('重點整理好了',n)))
     r,p=ask('第八題');ck('帶重點和最近原文','先前討論的重點' in p[0][1] and '第七題' in p[0][1] and '第一題蘋果' in p[0][1] and '第 1 題的結果' not in p[0][1] and '第 7 題的結果' in p[0][1])
@@ -153,23 +154,30 @@ elif sc in('topic','topic2'):
     ck('上線顯示話題',wait(txt('目前話題：YT創遊戲')))
     r,p=ask('隔天接著聊');ck('重開後接得上','第 9 題' in r['text'] and '預算五萬' in p[0][1])
     n=len(log);msg('/topics');r=wait(txt('話題清單',n));b=[x[0] for x in r[1]['reply_markup']['inline_keyboard']];print([x['text'] for x in b]);ck('清單',len(b)==3 and b[0]['text'].startswith('👉 YT創遊戲・9 題'))
-    cb(b[1]['callback_data']);wait(txt('已切換到「別的事情橘子',n));r,p=ask('橘子續');ck('切換話題','橘子・第 2 題' in r['text'] and '預算' not in p[0][1])
+    cb(b[1]['callback_data']);wait(txt('已切換到「別的事情橘子',n));r,p=ask('橘子續');ck('切換話題','🧵 第 2 題' in r['text'] and '預算' not in p[0][1])
     n=len(log);cb('t:ls:0',mt='🧵 話題清單');ck('清單原地更新',wait(lambda e:e in log[n:] and e[0]=='editMessageText'))
 elif sc=='name':
   Q='今年要結束了 我老婆想去101看煙火跨年 但通常塞爆怎麼辦'
   def ask(q):
     n=len(log);msg(q);r=wait(lambda e:e in log[n:] and '📋' in str(e[1].get('text','')),20);return r and r[1]
   def P(): return [json.loads(l)[1] for l in open('data_%s/prompts.txt'%sys.argv[3])]
+  def nm():
+    n=len(log);msg('/topics');return wait(txt('話題清單',n))[1]['reply_markup']['inline_keyboard'][0][0]['text'].replace('👉 ','').split('・')[0]
   r=ask('/each '+Q);t=r['text'];ck('沒結論時尾巴不重複問題',t.endswith('🧵 第 1 題\n直接打字就會接著聊'))
-  r=ask('那幾點要到');t=r['text'];print(t);ck('自動取名',t.endswith('🧵 跨年看101・第 2 題'));ck('結論不露出名稱行','話題名稱' not in t);ck('取名看第一題','這個話題的第一題是：今年要結束了' in P()[-1])
+  r=ask('那幾點要到');t=r['text'];print(t);ck('自動取名',t.endswith('\n🧵 第 2 題') and nm()=='跨年看101');ck('結論不露出名稱行','話題名稱' not in t);ck('取名看第一題','這個話題的第一題是：今年要結束了' in P()[-1])
   ck('思考有冒號','思考：自動' in t)
-  k=len(P());r=ask('第三題');ck('有名字就不再取',not any('話題名稱' in p for p in P()[k:]) and r['text'].endswith('🧵 跨年看101・第 3 題'))
+  k=len(P());r=ask('第三題');ck('有名字就不再取',not any('話題名稱' in p for p in P()[k:]) and nm()=='跨年看101')
   def rn(): 
     n=len(log);msg('/topics');b=wait(txt('話題清單',n))[1]['reply_markup']['inline_keyboard'][0][0];n=len(log);cb(b['callback_data']);x=wait(txt('已切換到',n))[1]['reply_markup']['inline_keyboard'][0];n=len(log);cb(x[0]['callback_data']);ck('問新名字',x[0]['text']=='✏️ 改名' and wait(txt('要改成什麼名字',n)))
   k=len(P());rn();n=len(log);msg('太長'*11);ck('太長請重打',wait(txt('名字太長了',n)));n=len(log);msg('101跨年計畫');ck('改名',wait(txt('已改名為「101跨年計畫」',n)))
   rn();n=len(log);msg('/cancel');ck('可取消改名',wait(txt('已取消',n)));ck('改名不用額度',len(P())==k)
-  r=ask('第四題');ck('改名後內容還在',r['text'].endswith('🧵 101跨年計畫・第 4 題') and '101看煙火' in P()[-1])
-  n=len(log);msg('/new');wait(txt('開新話題',n));r=ask(Q);ck('第一題就取名','🧵 跨年看101・第 1 題\n直接打字' in r['text'])
+  r=ask('第四題');ck('改名後內容還在',r['text'].endswith('\n🧵 第 4 題') and nm()=='101跨年計畫' and '101看煙火' in P()[-1])
+  n=len(log);msg('/new');wait(txt('開新話題',n));r=ask(Q);ck('第一題就取名',nm()=='跨年看101' and '🧵 第 1 題\n直接打字' in r['text'])
+  import glob;d=os.path.dirname(glob.glob('data_name/**/話題/*.json',recursive=True)[0]) if glob.glob('data_name/**/話題/*.json',recursive=True) else ''
+  old=dict(Id='20260101-000000',Name='今年要結束了 我老婆有想去101看煙火跨年 但通常101塞爆…',Updated='2026-01-01 00:00:00',Sum='',Done=0,By='',Check='',Prev='',PrevDone=0,Note='',Turns=[dict(Id='20260101-000001',Q='今年要結束了\n我老婆有想去101看煙火跨年\n但通常101塞爆 怎麼辦',A='去淡水')])
+  json.dump(old,open(d+'/20260101-000000.json','w'),ensure_ascii=False)
+  n=len(log);cb('t:go:20260101-000000');wait(txt('已切換到',n));r=ask('舊話題續問');ck('舊話題也換短名稱',r['text'].endswith('\n🧵 第 2 題') and nm()=='跨年看101')
+  n=len(log);msg('/new 台中三天兩夜親子旅行');wait(txt('已開新話題',n));ask('台中三天兩夜親子旅行怎麼排');ck('自己取的不會被換',nm()=='台中三天兩夜親子旅行');ck('字數放寬','3000 字' in P()[-1])
 elif sc=='each':
   n=len(log);msg('/each 長文 貓狗哪個好養？30字');r=wait(txt('Gemini：出席',n));ck('各自回答不總結',r and '整理，討論' not in str(log[n:]));kb=[b for x in r[1]['reply_markup']['inline_keyboard'] for b in x];b=[b for b in kb if '請他們互評' in b['text']];ck('有互評按鈕',b)
   ck('三家都在',all(x in str(log[n:]) for x in ['🟢 ChatGPT','🟠 Claude','🔵 Gemini']))
