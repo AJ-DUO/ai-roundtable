@@ -11,7 +11,7 @@ exit
 #PSSTART
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '2.4'
+$Version = '2.5'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 try { [Console]::OutputEncoding = $utf8 } catch {}
 try { [Console]::InputEncoding = $utf8 } catch {}
@@ -302,7 +302,7 @@ $claudeUse = Join-Path $data 'usage-claude.json'
 function KeepClaude($i) {
   try {
     $w = $i.unifiedWindows; if (-not $w) { return }
-    SaveFile $claudeUse (@{ At=(Get-Date -Format 'MM/dd HH:mm'); H=[double]$w.five_hour.utilization*100; HR=[long]$w.five_hour.resetsAt; W=[double]$w.seven_day.utilization*100; WR=[long]$w.seven_day.resetsAt } | ConvertTo-Json)
+    SaveFile $claudeUse (@{ At=(Get-Date -Format 'MM/dd HH:mm'); H=[double]$w.five_hour.utilization*100; HR=[long]$w.five_hour.resetsAt; W=[double]$w.seven_day.utilization*100; WR=[long]$w.seven_day.resetsAt } | ConvertTo-Json); $script:claudeFresh = $true
   } catch {}
 }
 # 一格用量：L 是剩下幾 %（-1 代表沒有資料），N 是下面的小字
@@ -413,23 +413,29 @@ function GeminiUsage {
   }
   return $o
 }
-# 請 Claude 用最小的模型回一個字，順便帶回用量數字
-function FetchClaude {
-  $x = StartProc (M 'claude') @('-p','--safe-mode','--no-session-persistence','--output-format','stream-json','--verbose','--tools','','--model','haiku') '只回答：好'
-  if ($x.P) { if ($x.P.WaitForExit(60000)) { [void]$x.O.Wait(3000); [void](ParseOut (M 'claude') $x.O.Result '') } else { KillTree $x.P } }
+# Claude 沒有單獨查用量的指令：請它用最小的模型回一個字，順便帶回最新數字
+function StartClaudeUse {
+  if (-not (M 'claude').Ready) { return $null }
+  return (StartProc (M 'claude') @('-p','--safe-mode','--no-session-persistence','--output-format','stream-json','--verbose','--tools','','--model','haiku') '只回答：好')
 }
-function ClaudeUsage {
+function ClaudeUsage($x) {
   if (-not (M 'claude').Ready) { return (NoUse '還沒登入') }
-  if (-not (Test-Path -LiteralPath $claudeUse)) { FetchClaude }
+  $script:claudeFresh = $false
+  if ($x -and $x.P) { if ($x.P.WaitForExit(45000)) { [void]$x.O.Wait(3000); [void](ParseOut (M 'claude') $x.O.Result '') } else { KillTree $x.P } }
   if (-not (Test-Path -LiteralPath $claudeUse)) { return (NoUse '這次查不到') }
-  try { $u = [IO.File]::ReadAllText($claudeUse, $utf8) | ConvertFrom-Json; return @{ H=(Cell $u.H $u.HR); W=(Cell $u.W $u.WR); At="$($u.At)" } } catch { return (NoUse '這次讀不到') }
+  try {
+    $u = [IO.File]::ReadAllText($claudeUse, $utf8) | ConvertFrom-Json; $old=''
+    if (-not $script:claudeFresh) { $old="$($u.At)" }
+    return @{ H=(Cell $u.H $u.HR); W=(Cell $u.W $u.WR); Old=$old }
+  } catch { return (NoUse '這次查不到') }
 }
 # $old 是要換掉的舊用量訊息
 function ShowUsage($old) {
   $msg = SendMsg '⏳ 正在查三家的用量…'
-  $u = @{ gpt=(GptUsage); claude=(ClaudeUsage); gemini=(GeminiUsage) }
-  $cap = "🔋 剩餘用量（$(Get-Date -Format 'HH:mm')）"; if ($u.claude.At) { $cap += "`nClaude 是 $($u.claude.At) 的數字" }
-  $kb = @(,@((Btn '🔄 重新查詢' 'q:all'), (Btn '更新 Claude' 'q:claude')))
+  $x = StartClaudeUse
+  $u = @{ gpt=(GptUsage); gemini=(GeminiUsage) }; $u.claude = ClaudeUsage $x
+  $cap = "🔋 剩餘用量（$(Get-Date -Format 'HH:mm')）"; if ($u.claude.Old) { $cap += "`nClaude 這次沒查到，先顯示 $($u.claude.Old) 的數字" }
+  $kb = @(,@((Btn '🔄 重新查詢' 'q:all')))
   $png = RingPng $u
   if ($png -and (SendPhoto $png $cap $kb)) { [void](Tg 'deleteMessage' @{ chat_id=$cfg.owner; message_id=$msg }) }
   else {
@@ -1120,10 +1126,6 @@ function OnButton($cb) {
   }
   if ($d[0] -eq 'q') {
     if ($d[1] -eq 'new') { ShowUsage 0; return }
-    if ($d[1] -eq 'claude' -and (M 'claude').Ready) {
-      [void](Tg 'sendChatAction' @{ chat_id=$cfg.owner; action='typing' })
-      FetchClaude
-    }
     ShowUsage $mid; return
   }
   if ($d[0] -eq 'w') { EditMsg $mid '這一題已經結束了。補充會當成下一題處理，不用重傳。'; return }

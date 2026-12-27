@@ -93,8 +93,8 @@ elif sc=='upd':
   cb(d[0]['callback_data']);k=sys.argv[4]
   if k=='upd_ok':
     ck('更新成功',wait(txt('已更新到 v9.9',n)));n2=len(log);msg('/update');ck('已是最新',wait(txt('已經是最新版 v9.9',n2)));msg('/status');ck('更新後正常',wait(txt('v9.9 執行中',n2)));ck('只更新一次',str(log).count('正在重新啟動')==1)
-  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.4',n)));msg('/status');ck('換回後正常',wait(txt('v2.4 執行中',n)))
-  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.4 執行中',n)))
+  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.5',n)));msg('/status');ck('換回後正常',wait(txt('v2.5 執行中',n)))
+  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.5 執行中',n)))
   if k=='upd_head': ck('擋下啟動方式不同',wait(txt('需要手動下載',n)))
 elif sc=='cancel':
   n=len(log);msg('連結題第一行很長很長很長很長很長很長很長很長很長很長\n第二行不要出現');r=wait(lambda e:e in log[n:] and '📋' in str(e[1].get('text','')));t=r[1]['text'];print(t[:160]);ck('標題只留一行','第二行' not in t and len(t.split('\n')[0])<=28)
@@ -165,9 +165,10 @@ elif sc=='usage':
   E=lambda n:lambda e:e in log[n:] and e[0]=='editMessageText' and '剩餘用量' in e[1]['text']
   n=len(log);msg('/usage');r=wait(E(n));t=r[1]['text'];print(t);ck('ChatGPT','當下 剩 58%' in t and '['+'🟩'*6+'⬜'*4+']▪' in t and '本週 剩 93%' in t);ck('Gemini','當下 剩 15%' in t and '[🟥🟥⬜' in t and '本週 剩 96%' in t and '44%' not in t);ck('Claude 自動取得','當下 剩 72%' in t.split('🟠')[1]);ck('沒有 token','token' not in t)
   n=len(log);msg('/settings');r=wait(txt('圓桌設定',n));ck('設定頁有用量按鈕',r[1]['reply_markup']['inline_keyboard'][-1][0]['callback_data']=='q:new');n=len(log);cb('q:new',m=3);wait(E(n));time.sleep(.5);ck('不動設定頁',not any(e[1].get('message_id')==3 for e in log[n:]))
-  n=len(log);cb('q:claude',m=77);r=wait(E(n));time.sleep(.5);ck('更新 Claude',r and '剩 72%' in r[1]['text'] and '剩 97%' in r[1]['text']);ck('換掉舊的',any(e[0]=='deleteMessage' and e[1]['message_id']==77 for e in log[n:]))
+  n=len(log);cb('q:all',m=77);r=wait(E(n));time.sleep(.5);print(r[1]['text']);ck('只有一顆按鈕',[b['text'] for x in r[1]['reply_markup']['inline_keyboard'] for b in x]==['🔄 重新查詢']);ck('Claude 失敗時註明舊數字','Claude 這次沒查到' in r[1]['text'] and '剩 62%' in r[1]['text']);ck('換掉舊的',any(e[0]=='deleteMessage' and e[1]['message_id']==77 for e in log[n:]))
+  n=len(log);cb('q:claude',m=78);r=wait(E(n));ck('舊按鈕也能用，三家更新',r and '剩 42%' in r[1]['text'].split('🟠')[1] and '沒查到' not in r[1]['text'])
 elif sc=='usagepic':
-  n=len(log);msg('/usage');r=wait(lambda e:e[0]=='sendPhoto');ck('傳圖片',r and 'PNG' in r[1] and '剩餘用量' in r[1] and 'q:claude' in r[1]);time.sleep(.5);ck('拿掉查詢中',any(e[0]=='deleteMessage' for e in log[n:]))
+  n=len(log);msg('/usage');r=wait(lambda e:e[0]=='sendPhoto');ck('傳圖片',r and 'PNG' in r[1] and '剩餘用量' in r[1] and 'q:all' in r[1] and 'q:claude' not in r[1]);time.sleep(.5);ck('拿掉查詢中',any(e[0]=='deleteMessage' for e in log[n:]))
 elif sc=='gone':
   ck('下架改自動',wait(txt('已經不在官方清單')))
 else:

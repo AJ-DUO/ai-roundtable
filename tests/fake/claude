@@ -7,8 +7,12 @@ import time
 if '慢題' in q: time.sleep(2.5)
 json.dump(['claude',q],open(os.environ['RT_DATA']+'/prompts.txt','a'),ensure_ascii=False);print(file=open(os.environ['RT_DATA']+'/prompts.txt','a'))
 m=a[a.index('--model')+1] if '--model' in a else 'opus'
+uf=os.environ['RT_DATA']+'/uses';k=len(open(uf).read()) if os.path.exists(uf) else 0
+if '只回答：好' in q:
+  open(uf,'a').write('x')
+  if k==2: sys.exit(1)
 print(json.dumps(dict(type='system',subtype='init',model='claude-%s-9'%m)))
 t='（模擬Claude）整理如下，測試重點：'+('預算五萬' if '預算五萬' in q else '一般') if '重點摘要' in q else '乙店，背景='+str('先前討論' in q)
 if '連結題' in q: t+='\n## 建議\n😀搭[統聯](https://x.tw/a_(b))，好'
-print(json.dumps(dict(type='rate_limit_event',rate_limit_info=dict(status='allowed',unifiedWindows=dict(five_hour=dict(utilization=0.28,resetsAt=int(time.time())+3600),seven_day=dict(utilization=0.03,resetsAt=int(time.time())+90000))))))
+print(json.dumps(dict(type='rate_limit_event',rate_limit_info=dict(status='allowed',unifiedWindows=dict(five_hour=dict(utilization=0.28+k/10,resetsAt=int(time.time())+3600),seven_day=dict(utilization=0.03,resetsAt=int(time.time())+90000))))))
 print(json.dumps(dict(type='result',result=t,usage=dict(input_tokens=5,output_tokens=5))))
