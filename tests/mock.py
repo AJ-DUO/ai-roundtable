@@ -93,10 +93,12 @@ elif sc=='upd':
   cb(d[0]['callback_data']);k=sys.argv[4]
   if k=='upd_ok':
     ck('更新成功',wait(txt('已更新到 v9.9',n)));n2=len(log);msg('/update');ck('已是最新',wait(txt('已經是最新版 v9.9',n2)));msg('/status');ck('更新後正常',wait(txt('v9.9 執行中',n2)));ck('只更新一次',str(log).count('正在重新啟動')==1)
-  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.1',n)));msg('/status');ck('換回後正常',wait(txt('v2.1 執行中',n)))
-  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.1 執行中',n)))
+  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.2',n)));msg('/status');ck('換回後正常',wait(txt('v2.2 執行中',n)))
+  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.2 執行中',n)))
   if k=='upd_head': ck('擋下啟動方式不同',wait(txt('需要手動下載',n)))
 elif sc=='cancel':
+  n=len(log);msg('連結題第一行很長很長很長很長很長很長很長很長很長很長\n第二行不要出現');r=wait(lambda e:e in log[n:] and '📋' in str(e[1].get('text','')));t=r[1]['text'];print(t[:160]);ck('標題只留一行','第二行' not in t and len(t.split('\n')[0])<=28)
+  L=[x for x in r[1].get('entities',[])];u=t.encode('utf-16-le');ck('連結可點',L and all(u[x['offset']*2:(x['offset']+x['length'])*2].decode('utf-16-le')=='統聯' and x['url'].endswith('/a_(b)') for x in L) and '](' not in t);ck('標題符號','## ' not in t and '◆ 建議' in t);msg('/new')
   n=len(log);msg('圓桌，醒了嗎？');r=wait(txt('👋 醒著',n));ck('招呼不開會',r and '已收件' not in str(log[n:]))
   cb('s:on:gemini');time.sleep(1);n=len(log);msg('在嗎');r=wait(txt('Gemini 今天請假',n));ck('缺席照實說',r);print(r and r[1]['text']);cb('s:on:gemini')
   n=len(log);msg('他昨天醒了嗎？查一下新聞');ck('一般問題照常開會',wait(txt('整理，討論',n)));n=len(log);msg('/new');wait(txt('開新話題',n))
@@ -117,7 +119,7 @@ elif sc in('live1','live2'):
     r=wait(rep(n),30);ck('併入重問',r and '第 1 題' in r[1]['text'] and '補充：補充香蕉\n補充橘子' in P()[-1][1]);ck('只出一份結論',sum(rep(n)(e) for e in log)==1)
     new();n=len(log);msg('慢題二');wait(txt('已收件',n));msg('補充葡萄');msg('補充西瓜');wait(txt('要怎麼處理',n));t=time.time()
     while time.time()-t<30 and sum(rep(n)(e) for e in log)<2: time.sleep(.2)
-    a=[e for e in log[n:] if '📋' in str(e[1].get('text',''))];ck('沒選就合成下一題',len(a)==2 and '補充葡萄\n補充西瓜' in a[1][1]['text'] and '第 2 題' in a[1][1]['text'])
+    a=[e for e in log[n:] if '📋' in str(e[1].get('text',''))];ck('沒選就合成下一題',len(a)==2 and '補充葡萄\n補充西瓜' in P()[-1][1] and '第 2 題' in a[1][1]['text'])
   else:
     n=len(log);msg('慢題三');wait(txt('已收件',n));cb('w:stop');ck('停止',wait(txt('已停止這一題',n)));k=len(P());time.sleep(4);ck('停止後不再呼叫',len(P())==k and not any(rep(n)(e) for e in log))
     msg('/status');ck('停止後正常',wait(txt('執行中',n)));n=len(log);msg('/stop');ck('沒開會時',wait(txt('沒有在開會',n)))
@@ -159,6 +161,11 @@ elif sc=='each':
   n=len(log);cb(b[0]['callback_data']);ck('事後互評總結',wait(txt('討論 1 輪',n)))
   n=len(log);msg('/each');ck('先指令再問',wait(txt('請輸入問題',n)));msg('1+1？');r=wait(txt('Gemini：出席',n));ck('單次各自',r and '整理，討論' not in r[1]['text'])
   n=len(log);msg('2+2？');ck('下一題恢復圓桌',wait(txt('整理，討論',n)))
+elif sc=='usage':
+  E=lambda n:lambda e:e in log[n:] and e[0]=='editMessageText' and '圓桌自己的統計' in e[1]['text']
+  n=len(log);msg('/usage');r=wait(E(n));print(r and r[1]['text']);t=r[1]['text'];ck('ChatGPT','5 小時：▰▰▰▰▱▱▱▱▱▱ 用了 42%' in t and '本週：▰▱' in t);ck('Gemini','81% left' in t and 'GPT' not in t.split('🔵')[1].split('📊')[0]);ck('Claude 還沒資料','還沒有資料' in t and '今天 0 場' in t)
+  n=len(log);cb('q:claude');r=wait(E(n));ck('更新 Claude',r and '用了 28%' in r[1]['text'])
+  n=len(log);msg('問題');wait(txt('整理，討論',n));n=len(log);msg('/usage');r=wait(E(n));print(r and r[1]['text'].split('📊')[1]);ck('今天統計','今天 1 場' in r[1]['text'] and 'ChatGPT：今天 1' in r[1]['text'])
 elif sc=='gone':
   ck('下架改自動',wait(txt('已經不在官方清單')))
 else:

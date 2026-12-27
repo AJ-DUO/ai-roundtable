@@ -11,7 +11,7 @@ exit
 #PSSTART
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '2.1'
+$Version = '2.2'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 try { [Console]::OutputEncoding = $utf8 } catch {}
 try { [Console]::InputEncoding = $utf8 } catch {}
@@ -177,7 +177,17 @@ function EndLive {
     SaveInbox
   }
 }
-function Clean($t) { return ("$t" -replace '\*\*','') }
+function Clean($t) { return ("$t" -replace '\*\*','' -replace '(?m)^[ \t]*#{1,6}[ \t]+','◆ ' -replace '(?m)^[ \t]*(-{3,}|\*{3,})[ \t]*$','') }
+# 把 [文字](網址) 變成可以直接點的文字
+function Linkify($t) {
+  $out = New-Object System.Text.StringBuilder; $ents = @(); $pos = 0
+  foreach ($m in [regex]::Matches($t, '\[([^\[\]\r\n]{1,200})\]\((https?://[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)')) {
+    [void]$out.Append($t.Substring($pos, $m.Index - $pos)); $w = $m.Groups[1].Value
+    if ($w.Trim()) { $ents += @{ type='text_link'; offset=$out.Length; length=$w.Length; url=$m.Groups[2].Value } }
+    [void]$out.Append($w); $pos = $m.Index + $m.Length
+  }
+  [void]$out.Append($t.Substring($pos)); return @{ Text=$out.ToString(); Ents=$ents }
+}
 function SendMsg($text, $kb = $null) {
   $text = Clean $text; $parts = @()
   while ($text.Length -gt 3800) {
@@ -187,10 +197,12 @@ function SendMsg($text, $kb = $null) {
   $parts += $text; $last = $null
   for ($i = 0; $i -lt $parts.Count; $i++) {
     if (-not $parts[$i].Trim()) { continue }
-    $b = @{ chat_id=$cfg.owner; text=$parts[$i]; link_preview_options=@{ is_disabled=$true } }
+    $lk = Linkify $parts[$i]
+    $b = @{ chat_id=$cfg.owner; text=$lk.Text; link_preview_options=@{ is_disabled=$true } }; if ($lk.Ents.Count) { $b.entities = @($lk.Ents) }
     if ($kb -and $i -eq $parts.Count - 1) { $b.reply_markup = @{ inline_keyboard=$kb } }
     $last = Tg 'sendMessage' $b
     if ($last -and -not $last.ok -and $last.parameters.retry_after) { Start-Sleep -Seconds ([Math]::Min(60, [int]$last.parameters.retry_after)); $last = Tg 'sendMessage' $b }
+    if ($last -and -not $last.ok -and $b.entities) { $b.Remove('entities'); $b.text = $parts[$i]; $last = Tg 'sendMessage' $b }
     if (-not $last) { Start-Sleep -Seconds 3; $last = Tg 'sendMessage' $b }
   }
   if ($last -and $last.ok) { return [long]$last.result.message_id }
@@ -284,6 +296,82 @@ function Capture($m, $argList) {
   [void]$x.O.Wait(3000); [void]$x.E.Wait(3000)
   return "$($x.O.Result)`n$($x.E.Result)"
 }
+# ---------- 用量 ----------
+# 三家都用官方工具提供的資料；Claude 沒有單獨查詢的指令，用它每次回答時附上的數字
+$claudeUse = Join-Path $data 'usage-claude.json'
+function KeepClaude($i) {
+  try {
+    $w = $i.unifiedWindows; if (-not $w) { return }
+    SaveFile $claudeUse (@{ At=(Get-Date -Format 'MM/dd HH:mm'); H=[double]$w.five_hour.utilization*100; HR=[long]$w.five_hour.resetsAt; W=[double]$w.seven_day.utilization*100; WR=[long]$w.seven_day.resetsAt } | ConvertTo-Json)
+  } catch {}
+}
+function UseLine($name, $pct, $reset) {
+  if ($reset -and $reset -lt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) { return "$name：已重置，重新計算中" }
+  $p = [Math]::Max(0,[Math]::Min(100,[int][Math]::Round($pct))); $n = [int][Math]::Round($p/10); $x = ''
+  if ($reset) { $x = "，$([DateTimeOffset]::FromUnixTimeSeconds([long]$reset).ToLocalTime().ToString('MM/dd HH:mm')) 重置" }
+  return "$name：$('▰'*$n)$('▱'*(10-$n)) 用了 $p%$x"
+}
+function WinName($mins, $d) { if (-not $mins) { return $d }; if ($mins -ge 10000 -and $mins -le 10200) { return '本週' }; if ($mins -ge 1440) { return "$([int][Math]::Round($mins/1440)) 天" }; return "$([int][Math]::Round($mins/60)) 小時" }
+function GptUsage {
+  $m = M 'gpt'; if (-not $m.Exe) { return '還沒安裝' }
+  $p = $null
+  try {
+    $si = New-Object System.Diagnostics.ProcessStartInfo; $si.FileName=$m.Exe; $si.Arguments='app-server'; $si.WorkingDirectory=$work; $si.UseShellExecute=$false; $si.CreateNoWindow=$true
+    $si.RedirectStandardInput=$true; $si.RedirectStandardOutput=$true; $si.RedirectStandardError=$true; $si.StandardOutputEncoding=$utf8
+    $p = [System.Diagnostics.Process]::Start($si); [void]$p.StandardError.ReadToEndAsync()
+    $b = $utf8.GetBytes('{"method":"initialize","id":1,"params":{"clientInfo":{"name":"roundtable","title":"roundtable","version":"1"}}}' + "`n" + '{"method":"initialized"}' + "`n" + '{"method":"account/rateLimits/read","id":2}' + "`n")
+    $p.StandardInput.BaseStream.Write($b,0,$b.Length); $p.StandardInput.BaseStream.Flush()
+    $end = [DateTime]::Now.AddSeconds(25)
+    while ([DateTime]::Now -lt $end) {
+      $t = $p.StandardOutput.ReadLineAsync(); if (-not $t.Wait([Math]::Max(1,[int]($end-[DateTime]::Now).TotalMilliseconds))) { break }
+      if ($null -eq $t.Result) { break }
+      $j=$null; try { $j = $t.Result | ConvertFrom-Json } catch { continue }
+      if ("$($j.id)" -ne '2') { continue }
+      $l = $j.result.rateLimits; $o=@()
+      if ($l.primary) { $o += UseLine (WinName $l.primary.windowDurationMins '目前') $l.primary.usedPercent $l.primary.resetsAt }
+      if ($l.secondary) { $o += UseLine (WinName $l.secondary.windowDurationMins '本週') $l.secondary.usedPercent $l.secondary.resetsAt }
+      if ($o.Count) { return ($o -join "`n") }; break
+    }
+  } catch {} finally { if ($p) { KillTree $p } }
+  return '這次查不到，請稍後再試'
+}
+function GeminiUsage {
+  $m = M 'gemini'; if (-not $m.Exe) { return '還沒安裝' }
+  $x = StartProc $m @('usage') $null; if (-not $x.P) { return '這次查不到' }
+  if (-not $x.P.WaitForExit(30000)) { KillTree $x.P; return '這次查不到，請稍後再試' }
+  [void]$x.O.Wait(3000); $t = ("$($x.O.Result)" -replace '\x1b\[[0-9;?]*[A-Za-z]','').Trim()
+  if ($x.P.ExitCode -ne 0 -or -not $t) { return '這次查不到。可能是工具版本較舊，需要 1.5.22 以上' }
+  $all = @($t -split "`r?`n" | ForEach-Object { ($_ -replace '\s{2,}','  ').Trim() } | Where-Object { $_ }); $g = @($all | Where-Object { $_ -match '(?i)gemini' }); if (-not $g.Count) { $g = $all }
+  return "（官方原文，百分比是剩下的量）`n" + (Cut ($g -join "`n") 700)
+}
+function ClaudeUsage {
+  if (-not (Test-Path -LiteralPath $claudeUse)) { return '還沒有資料，Claude 回答過一次就會有' }
+  try { $u = [IO.File]::ReadAllText($claudeUse, $utf8) | ConvertFrom-Json; return "$(UseLine '5 小時' $u.H $u.HR)`n$(UseLine '本週' $u.W $u.WR)`n（$($u.At) 的數字）" } catch { return '這次讀不到' }
+}
+function Wan($n) { if ($n -ge 10000) { return "$([Math]::Round($n/10000,1)) 萬" }; return "$n" }
+# 圓桌自己的統計：讀會議紀錄，不用額度
+function MyUsage {
+  $today = Get-Date -Format 'yyyyMMdd'; $from = (Get-Date).AddDays(-6).ToString('yyyyMMdd'); $n=@{d=0;w=0}; $tk=@{}
+  foreach ($k in 'gpt','claude','gemini') { $tk[$k]=@{d=0;w=0} }
+  foreach ($f in Get-ChildItem -LiteralPath $meetDir -Filter '*.json') {
+    if ($f.BaseName -notmatch '^(\d{8})-\d{6}$') { continue }; $day=$Matches[1]; if ($day -lt $from -or $day -gt $today) { continue }
+    try { $j = [IO.File]::ReadAllText($f.FullName, $utf8) | ConvertFrom-Json } catch { continue }
+    $in=@('w'); if ($day -eq $today) { $in += 'd' }
+    foreach ($z in $in) {
+      $n[$z]++
+      foreach ($k in 'gpt','claude','gemini') { foreach ($p in 'First','Review') { $v=$j.$p.$k; if ($v) { $tk[$k][$z] += [long]$v.In + [long]$v.Out } } }
+      if ($j.FinalUse -and $tk.ContainsKey("$($j.Chair)")) { $tk["$($j.Chair)"][$z] += [long]$j.FinalUse.In + [long]$j.FinalUse.Out }
+    }
+  }
+  $s = "📊 圓桌自己的統計（約略）`n今天 $($n.d) 場，最近 7 天 $($n.w) 場"
+  foreach ($m in $members) { $s += "`n$($m.Icon) $($m.Name)：今天 $(Wan $tk[$m.Key].d) token，7 天 $(Wan $tk[$m.Key].w)" }
+  return $s
+}
+function ShowUsage($mid) {
+  if ($mid) { EditMsg $mid '⏳ 正在查三家的用量…' } else { $mid = SendMsg '⏳ 正在查三家的用量…' }
+  $s = "⏳ 用量`n`n🟢 ChatGPT`n$(GptUsage)`n`n🟠 Claude`n$(ClaudeUsage)`n`n🔵 Gemini`n$(GeminiUsage)`n`n$(MyUsage)"
+  EditMsg $mid $s @(,@((Btn '🔄 重新查詢' 'q:all'), (Btn '更新 Claude 數字' 'q:claude')))
+}
 function ParseOut($m, $out, $err) {
   $r = @{ Text=''; In=0; Out=0; Web=$false; Denied=$false; Error=''; Model='' }
   $webCalls = @{}
@@ -300,6 +388,7 @@ function ParseOut($m, $out, $err) {
       if ($j.type -eq 'system' -and $j.subtype -eq 'init') { $r.Model = "$($j.model)" }
       if ($j.type -eq 'assistant') { foreach ($c in @($j.message.content)) { if ($c.type -eq 'tool_use' -and $c.name -match '^Web') { $webCalls["$($c.id)"] = 1 } } }
       if ($j.type -eq 'user') { foreach ($c in @($j.message.content)) { if ($c.type -eq 'tool_result' -and $webCalls["$($c.tool_use_id)"] -and -not $c.is_error) { $r.Web = $true } } }
+      if ($j.type -eq 'rate_limit_event') { KeepClaude $j.rate_limit_info }
       if ($j.type -eq 'result') {
         $r.Text = "$($j.result)"; $u = $j.usage
         $r.In = [int]$u.input_tokens + [int]$u.cache_creation_input_tokens + [int]$u.cache_read_input_tokens; $r.Out = [int]$u.output_tokens
@@ -453,7 +542,7 @@ function SaveTopic($t) {
 }
 function NewTopic($name) {
   do { $id = Get-Date -Format 'yyyyMMdd-HHmmss'; if (Test-Path -LiteralPath (Join-Path $topicDir "$id.json")) { Start-Sleep 1; $id='' } } until ($id)
-  $n = ("$name" -replace '\s+',' ').Trim(); if (-not $n) { $n = '未命名' }
+  $n = ("$name".Trim() -split "`r?`n")[0].Trim(); if (-not $n) { $n = '未命名' }
   $t = @{ Id=$id; Name=(Cut $n 30); Updated=''; Sum=''; Done=0; By=''; Check=''; Prev=''; PrevDone=0; Note=''; Turns=@() }
   SaveTopic $t; $cfg.cur=$id; SaveCfg; return $t
 }
@@ -607,7 +696,7 @@ function Discuss($mt, $msg) {
   $mt.Final=''
   foreach ($c in @($order | Select-Object -First 2)) {
     EditMsg $msg "📝 $($c.Name) 整理結論中…" (StopKb)
-    $q = "$($extra)問題：$($mt.Topic)`n`n$blind$notes`n請統整成給一般人看的結論，不要偏袒任何一份，也不要提到甲乙丙的代號。開頭用 3 行內直接給最重要的答案。接著照使用者問的順序逐項回答，每項寫出具體的建議（名稱、地點、價格、時間、做法等，回答裡有的才寫），並對照他開的條件。然後視需要寫：幾份回答不一致的地方、還沒查清的、需要他決定的事，沒有就省略。寫完前對照原題檢查一次，漏掉的補上；大家都沒回答到的，直接寫沒查到，不要自己編。引用同一個網頁只算一份來源，重要來源附網址。簡單的問題幾句話就好；複雜的最多 2000 字，不要灌水，也不要為了縮短而省略具體內容。不需要上網。"
+    $q = "$($extra)問題：$($mt.Topic)`n`n$blind$notes`n請統整成給一般人看的結論，不要偏袒任何一份，也不要提到甲乙丙的代號。不要複述題目，開頭用 3 行內直接給最重要的答案。接著照使用者問的順序逐項回答，每項寫出具體的建議（名稱、地點、價格、時間、做法等，回答裡有的才寫），並對照他開的條件。然後視需要寫：幾份回答不一致的地方、還沒查清的、需要他決定的事，沒有就省略。寫完前對照原題檢查一次，漏掉的補上；大家都沒回答到的，直接寫沒查到，不要自己編。引用同一個網頁只算一份來源，重要來源附網址。簡單的問題幾句話就好；複雜的最多 2000 字，不要灌水，也不要為了縮短而省略具體內容。不需要上網。"
     $f = AskAll @{ $c.Key=$q } @{ $c.Key='chat' } (Limit 360) $null
     $mt.Chair=$c.Key
     if ($f[$c.Key].Ok) { $mt.Final=$f[$c.Key].Text; $mt.FinalUse=@{ In=$f[$c.Key].In; Out=$f[$c.Key].Out }; break }
@@ -615,7 +704,8 @@ function Discuss($mt, $msg) {
   return $true
 }
 function Report($mt, $msg, $secs) {
-  $t = "📋 $($mt.Topic)`n"; if ($t.Length -gt 200) { $t = $t.Substring(0,200) + "…`n" }
+  # 只留一行短標題，不重貼整個問題；完整題目在 TXT 裡
+  $t = "📋 $(Cut ("$($mt.Topic)".Trim() -split "`r?`n")[0] 24)`n"
   if ($mt.Final) { $t += "`n$($mt.Final)`n`n── $((M $mt.Chair).Name) 整理，討論 $($mt.Round) 輪，$secs 秒 ──`n" }
   elseif ($mt.Round -gt 0) { $t += "`n結論整理失敗，可以直接看各家原文，或按「再議一輪」。`n`n" }
   else { $ok = @($members | Where-Object { $mt.First.ContainsKey($_.Key) -and $mt.First[$_.Key].Ok }); foreach ($m in $ok) { $t += "`n$($m.Icon) $($m.Name)`n$($mt.First[$m.Key].Text)`n" }; if (-not $ok.Count) { $t += "`n這次沒有任何一家能回答。`n" }; $t += "`n" }
@@ -634,7 +724,7 @@ function HoldMeeting($topic, $extra, $keys, $flow = $cfg.flow, $thread = $null) 
   $mt = @{ Id=(NewId); Thread="$($thread.Id)"; Topic=$topic; Extra=$extra; Time=(Get-Date -Format 'yyyy-MM-dd HH:mm'); First=@{}; Review=@{}; Tags=@{}; Round=0; Final=''; Chair='' }
   $p=@{}; $w=@{}; $bg=''; if ($extra) { $bg="先前討論的背景（供參考，請接著聊；背景可能有錯，發現問題要指出來）：`n$extra`n`n" }
   $max = 1500; if ($flow -eq 'each' -or $keys) { $max = 2000 }
-  $len = "先找出使用者問了哪幾件事、開了哪些條件，再照順序逐項回答，一項都不要漏；建議要符合他說過的條件，不符合的要講明。開頭先用 3 行內寫最重要的答案，再寫各項的具體內容、依據和最大疑點。哪一項沒查到就直說沒查到，不要跳過。簡單的問題幾句話就好，不要硬拆項目；複雜的最多 $max 字，不要灌水。網址另列，不算字數。"
+  $len = "先找出使用者問了哪幾件事、開了哪些條件，再照順序逐項回答，一項都不要漏，但不要複述題目；建議要符合他說過的條件，不符合的要講明。開頭先用 3 行內寫最重要的答案，再寫各項的具體內容、依據和最大疑點。哪一項沒查到就直說沒查到，不要跳過。簡單的問題幾句話就好，不要硬拆項目；複雜的最多 $max 字，不要灌水。網址另列，不算字數。"
   foreach ($m in $act) {
     $w[$m.Key]=$cfg.way[$m.Key]
     $web = '這題不要上網，直接回答。'; if ($w[$m.Key] -eq 'web') { $web = '需要最新或可查證的資訊時，請實際上網查，並附網址；不需要就直接回答。' }
@@ -791,6 +881,7 @@ $help = @"
 /settings 設定出席、模型、思考程度、是否上網
 /stop 停止正在開的會
 /cancel 取消剛才的 /max、/each 或追問
+/usage 看三家的用量
 /sleep 讓筆電睡眠
 /update 更新圓桌
 /status 看連線狀態
@@ -899,6 +990,7 @@ function OnText($text, $age = 0) {
     return
   }
   if ($text -match '^/new(?:@\w+)?(?:\s+([\s\S]+))?$') { $n = "$($Matches[1])".Trim(); if ($n.Length -gt 30) { $cfg.cur=''; SaveCfg; $script:pending=$null; $text = $n } else { StartTopic $n; return } }
+  if ($text -match '^/usage\b') { ShowUsage 0; return }
   if ($text -match '^/topics\b') { $script:pending=$null; ListTopics 0 0; return }
   if ($text -match '^/sum\b') { $script:pending=$null; ShowSum (LoadTopic $cfg.cur); return }
   if ($text -match '^/(start|help)\b') { $script:pending=$null; [void](SendMsg $help); return }
@@ -958,6 +1050,14 @@ function OnButton($cb) {
       if ($d[1] -eq 'wy') { $cfg.way[$k] = @{web='chat';chat='web'}[$cfg.way[$k]] }
     }
     SaveCfg; EditMsg $mid (SetText $note) (SetKb); return
+  }
+  if ($d[0] -eq 'q') {
+    if ($d[1] -eq 'claude' -and (M 'claude').Ready) {
+      EditMsg $mid '⏳ 請 Claude 回一個字，取得最新數字…'
+      $x = StartProc (M 'claude') @('-p','--safe-mode','--no-session-persistence','--output-format','stream-json','--verbose','--tools','','--model','haiku') '只回答：好'
+      if ($x.P) { if ($x.P.WaitForExit(60000)) { [void]$x.O.Wait(3000); [void](ParseOut (M 'claude') $x.O.Result '') } else { KillTree $x.P } }
+    }
+    ShowUsage $mid; return
   }
   if ($d[0] -eq 'w') { EditMsg $mid '這一題已經結束了。補充會當成下一題處理，不用重傳。'; return }
   if ($d[0] -eq 't') {
@@ -1085,7 +1185,7 @@ try {
 
   Write-Host "`n圓桌執行中，可以用手機傳訊息給 @$bot。要結束就關掉這個視窗。" -ForegroundColor Green
   KeepAwake
-  [void](Tg 'setMyCommands' @{ commands=@(@{command='new';description='開新話題'},@{command='topics';description='話題清單，接著聊以前的'},@{command='sum';description='看或更正這個話題的重點'},@{command='stop';description='停止正在開的會'},@{command='max';description='這一題全部用最高，問完自動恢復'},@{command='each';description='這一題各自回答，不互評'},@{command='table';description='這一題開圓桌（互評＋總結）'},@{command='settings';description='設定出席、模型、思考、是否上網'},@{command='cancel';description='取消剛才的選擇'},@{command='sleep';description='讓筆電睡眠'},@{command='update';description='更新圓桌'},@{command='status';description='看連線狀態'},@{command='help';description='使用說明'}) })
+  [void](Tg 'setMyCommands' @{ commands=@(@{command='new';description='開新話題'},@{command='topics';description='話題清單，接著聊以前的'},@{command='sum';description='看或更正這個話題的重點'},@{command='stop';description='停止正在開的會'},@{command='max';description='這一題全部用最高，問完自動恢復'},@{command='each';description='這一題各自回答，不互評'},@{command='table';description='這一題開圓桌（互評＋總結）'},@{command='settings';description='設定出席、模型、思考、是否上網'},@{command='cancel';description='取消剛才的選擇'},@{command='usage';description='看三家的用量'},@{command='sleep';description='讓筆電睡眠'},@{command='update';description='更新圓桌'},@{command='status';description='看連線狀態'},@{command='help';description='使用說明'}) })
   Write-Host '更新模型清單…'; SyncModels
   if (Test-Path -LiteralPath $updPending) { Remove-Item -LiteralPath $updPending -Force; [void](SendMsg "✅ 已更新到 v$Version。") }
   if (Test-Path -LiteralPath $updFailed) { $bad=[IO.File]::ReadAllText($updFailed).Trim(); Remove-Item -LiteralPath $updFailed -Force; $cfg.told=$bad; SaveCfg; [void](SendMsg "⚠️ v$bad 打不開，已自動換回 v$Version，可以照常使用。請把這則訊息告訴 Claude。") }

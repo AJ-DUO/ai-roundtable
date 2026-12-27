@@ -2,6 +2,8 @@
 import sys,json
 a=sys.argv
 import os
+if a[1]=='usage':
+  print('Gemini models    5-hour limit   81% left   resets in 2h');print('Gemini models    Weekly limit   95% left   resets in 4d');print('Claude and GPT   Weekly limit   100% left'); sys.exit()
 if a[1]=='models':
   for n in ['gemini-4-neon-xhigh  Gemini Neon (XHigh)','gemini-4-neon-high     Gemini Neon (High)','gemini-4-neon-medium     Gemini Neon (Medium)','gemini-pro-orchestrator   Orchestrator (Carbon)','gemini-4-argon-high    Gemini Argon (High)','gemini-4-argon-medium    Gemini Argon (Medium)','claude-opus-5-5    Claude Opus 5.5']: print(n)
   sys.exit()
@@ -14,4 +16,4 @@ if '慢題' in q: time.sleep(2.5)
 f=open(os.environ['RT_DATA']+'/prompts.txt','a');f.write(json.dumps(['gemini',q],ensure_ascii=False)+'\n');f.close()
 if '額度題' in q:
   print(json.dumps({"event":"result","result":{"status":"ERROR","error":"quota exhausted","response":"","usage":{}}})); sys.exit(1)
-print(json.dumps({"event":"result","result":{"status":"SUCCESS","response":"（模擬Gemini）乙店，背景="+str('先前討論' in q)+('測試重點：'+('預算五萬' if '預算五萬' in q else '一般') if '重點摘要' in q else ''),"usage":{"input_tokens":9000,"output_tokens":60}}},ensure_ascii=False))
+print(json.dumps({"event":"result","result":{"status":"SUCCESS","response":"（模擬Gemini）乙店，背景="+str('先前討論' in q)+('\n## 建議\n😀搭[統聯](https://x.tw/a_(b))，好' if '連結題' in q else '')+('測試重點：'+('預算五萬' if '預算五萬' in q else '一般') if '重點摘要' in q else ''),"usage":{"input_tokens":9000,"output_tokens":60}}},ensure_ascii=False))

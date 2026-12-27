@@ -2,6 +2,13 @@
 import sys,json
 if sys.argv[1]=='login': print('Logged in using ChatGPT',file=sys.stderr); sys.exit()
 import os
+if sys.argv[1]=='app-server':
+  import time
+  for l in sys.stdin:
+    j=json.loads(l)
+    if j.get('id')==1: print('{"id":1,"result":{}}',flush=True)
+    if j.get('id')==2: print(json.dumps(dict(id=2,result=dict(rateLimits=dict(primary=dict(usedPercent=42,windowDurationMins=300,resetsAt=int(time.time())+3600),secondary=dict(usedPercent=7,windowDurationMins=10080,resetsAt=int(time.time())+90000))))),flush=True)
+  sys.exit()
 if sys.argv[1]=='debug':
   t=open(os.path.dirname(os.path.abspath(__file__))+'/models.json').read()
   print(t.replace('gpt-6.2-sol','gpt-9-new') if os.environ.get('GONE') else t); sys.exit()
@@ -12,5 +19,5 @@ if '慢題' in q: time.sleep(2.5)
 f=open(os.environ['RT_DATA']+'/prompts.txt','a');f.write(json.dumps(['gpt',q],ensure_ascii=False)+'\n');f.close()
 print('ARGS',sys.argv,file=open(os.environ['RT_DATA']+'/args.txt','a'))
 if 'live' in sys.argv: print(json.dumps({"type":"item.completed","item":{"type":"web_search"}}))
-print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"（模擬GPT）**同意**，"+("長文"*2500 if "長文" in q and "匿名" not in q else "乙店")+("測試重點：預算五萬" if "重點摘要" in q and "預算五萬" in q else "測試重點：一般" if "重點摘要" in q else "")}},ensure_ascii=False))
+print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"（模擬GPT）**同意**，"+("長文"*2500 if "長文" in q and "匿名" not in q else "乙店")+("\n## 建議\n😀搭[統聯](https://x.tw/a_(b))，好" if "連結題" in q else "")+("測試重點：預算五萬" if "重點摘要" in q and "預算五萬" in q else "測試重點：一般" if "重點摘要" in q else "")}},ensure_ascii=False))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":5000,"output_tokens":50}}))
