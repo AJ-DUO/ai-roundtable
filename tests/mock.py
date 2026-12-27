@@ -93,8 +93,8 @@ elif sc=='upd':
   cb(d[0]['callback_data']);k=sys.argv[4]
   if k=='upd_ok':
     ck('更新成功',wait(txt('已更新到 v9.9',n)));n2=len(log);msg('/update');ck('已是最新',wait(txt('已經是最新版 v9.9',n2)));msg('/status');ck('更新後正常',wait(txt('v9.9 執行中',n2)));ck('只更新一次',str(log).count('正在重新啟動')==1)
-  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.0',n)));msg('/status');ck('換回後正常',wait(txt('v2.0 執行中',n)))
-  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.0 執行中',n)))
+  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.1',n)));msg('/status');ck('換回後正常',wait(txt('v2.1 執行中',n)))
+  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.1 執行中',n)))
   if k=='upd_head': ck('擋下啟動方式不同',wait(txt('需要手動下載',n)))
 elif sc=='cancel':
   n=len(log);msg('圓桌，醒了嗎？');r=wait(txt('👋 醒著',n));ck('招呼不開會',r and '已收件' not in str(log[n:]))

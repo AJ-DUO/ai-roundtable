@@ -11,7 +11,7 @@ exit
 #PSSTART
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '2.0'
+$Version = '2.1'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 try { [Console]::OutputEncoding = $utf8 } catch {}
 try { [Console]::InputEncoding = $utf8 } catch {}
@@ -459,12 +459,12 @@ function NewTopic($name) {
 }
 function MeetResult($mt) {
   if ($mt.Final) { return $mt.Final }
-  $c=''; foreach ($m in $members) { if ($mt.First.ContainsKey($m.Key) -and $mt.First[$m.Key].Ok) { $c += "$($m.Name)：$(Cut $mt.First[$m.Key].Text 900)`n" } }
+  $c=''; foreach ($m in $members) { if ($mt.First.ContainsKey($m.Key) -and $mt.First[$m.Key].Ok) { $c += "$($m.Name)：$(Cut $mt.First[$m.Key].Text 1500)`n" } }
   return $c.Trim()
 }
 # 記下這一題；同一題再議一輪時，更新成新的結論
 function AddTurn($t, $mt) {
-  $a = Cut (MeetResult $mt) 3000; if (-not $a) { return }
+  $a = Cut (MeetResult $mt) 5000; if (-not $a) { return }
   $hit = $t.Turns | Where-Object { $_.Id -eq $mt.Id } | Select-Object -First 1
   if ($hit) { $hit.A = $a } else { $t.Turns += @{ Id=$mt.Id; Q=(Cut $mt.Topic 6000); A=$a } }
   SaveTopic $t
@@ -488,9 +488,9 @@ function TopicContext($t, $focus) {
   }
   if ($said) { $s += "`n使用者說過的話（原文，由舊到新；前後不同時以較新的為準）：`n$said" }
   if ($t.Sum) { $s += "`n先前討論的重點（AI 整理）：`n$($t.Sum)`n" }
-  $rest=''; $left=4500
+  $rest=''; $left=7000
   for ($i=$n-1; $i -ge $t.Done -and $i -ge 0; $i--) {
-    $len = 500; if ($i -eq $n-1) { $len = 2200 }
+    $len = 800; if ($i -eq $n-1) { $len = 4000 }
     $x = "第 $($i+1) 題的結果：$(Cut $t.Turns[$i].A $len)`n"; if ($x.Length -gt $left) { break }; $rest = $x + $rest; $left -= $x.Length
   }
   if ($rest) { $s += "`n最近幾題的結果：`n$rest" }
@@ -502,7 +502,7 @@ function Digest($t, $keep, $note, $redo = $false) {
   $base=$t.Sum; $from=$t.Done; $end=[Math]::Max($t.Done, $t.Turns.Count - $keep)
   if ($redo) { $base=$t.Prev; $from=$t.PrevDone; $end=$t.Done; $note=$t.Note }
   $new=''; $stop=$from
-  for ($i=$from; $i -lt $end -and $i -lt $t.Turns.Count; $i++) { $x = TurnText $t.Turns[$i] 1500; if ($new -and $new.Length + $x.Length -gt 14000) { break }; $new += $x; $stop=$i+1 }
+  for ($i=$from; $i -lt $end -and $i -lt $t.Turns.Count; $i++) { $x = TurnText $t.Turns[$i] 2500; if ($new -and $new.Length + $x.Length -gt 20000) { break }; $new += $x; $stop=$i+1 }
   if (-not $new -and -not $note) { return $false }
   $src = "話題：$($t.Name)`n`n"
   if ($base) { $src += "【原本的重點】`n$base`n`n" }
@@ -598,8 +598,8 @@ function Discuss($mt, $msg) {
   $mt.Round++
   EditMsg $msg "💬 第 $($mt.Round) 輪互評中…" (StopKb)
   $p=@{}; $w=@{}
-  foreach ($m in $in) { $w[$m.Key]='chat'; $p[$m.Key]="$($extra)問題：$($mt.Topic)`n`n以下是幾份匿名回答：`n`n$blind$old`n你的回答是「回答$($mt.Tags[$m.Key])」。150 字內：指出最重要的異議和證據，並說明你有沒有改變結論。沒有異議就直接說沒有，不要硬找。不需要上網。" }
-  $rv = AskAll $p $w (Limit 180) { param($a,$b) EditMsg $msg "💬 第 $($mt.Round) 輪互評中…（$a/$b）" (StopKb) }
+  foreach ($m in $in) { $w[$m.Key]='chat'; $p[$m.Key]="$($extra)問題：$($mt.Topic)`n`n以下是幾份匿名回答：`n`n$blind$old`n你的回答是「回答$($mt.Tags[$m.Key])」。400 字內：先指出使用者問的事或條件有哪些沒被回答到，再指出最重要的異議和證據，並說明你有沒有改變結論。沒有遺漏或異議就直接說沒有，不要硬找。不需要上網。" }
+  $rv = AskAll $p $w (Limit 300) { param($a,$b) EditMsg $msg "💬 第 $($mt.Round) 輪互評中…（$a/$b）" (StopKb) }
   $mt.Review=$rv; $notes=''
   foreach ($m in $in) { if ($rv[$m.Key].Ok) { $notes += "【$($mt.Tags[$m.Key])的互評】`n$($rv[$m.Key].Text)`n`n" } else { $notes += "【$($mt.Tags[$m.Key])】未參加互評`n`n" } }
   $cand = @($in | Where-Object { $rv[$_.Key].Ok }); if (-not $cand.Count) { $cand = $in }
@@ -607,8 +607,8 @@ function Discuss($mt, $msg) {
   $mt.Final=''
   foreach ($c in @($order | Select-Object -First 2)) {
     EditMsg $msg "📝 $($c.Name) 整理結論中…" (StopKb)
-    $q = "$($extra)問題：$($mt.Topic)`n`n$blind$notes`n請統整成給一般人看的結論，不要偏袒任何一份，也不要提到甲乙丙的代號。依序列出：建議、共識、分歧、尚未查清、需要你決定的事。沒有內容的項目直接省略。引用同一個網頁只算一份來源，重要來源附網址。300 字內，不需要上網。"
-    $f = AskAll @{ $c.Key=$q } @{ $c.Key='chat' } (Limit 180) $null
+    $q = "$($extra)問題：$($mt.Topic)`n`n$blind$notes`n請統整成給一般人看的結論，不要偏袒任何一份，也不要提到甲乙丙的代號。開頭用 3 行內直接給最重要的答案。接著照使用者問的順序逐項回答，每項寫出具體的建議（名稱、地點、價格、時間、做法等，回答裡有的才寫），並對照他開的條件。然後視需要寫：幾份回答不一致的地方、還沒查清的、需要他決定的事，沒有就省略。寫完前對照原題檢查一次，漏掉的補上；大家都沒回答到的，直接寫沒查到，不要自己編。引用同一個網頁只算一份來源，重要來源附網址。簡單的問題幾句話就好；複雜的最多 2000 字，不要灌水，也不要為了縮短而省略具體內容。不需要上網。"
+    $f = AskAll @{ $c.Key=$q } @{ $c.Key='chat' } (Limit 360) $null
     $mt.Chair=$c.Key
     if ($f[$c.Key].Ok) { $mt.Final=$f[$c.Key].Text; $mt.FinalUse=@{ In=$f[$c.Key].In; Out=$f[$c.Key].Out }; break }
   }
@@ -633,14 +633,14 @@ function HoldMeeting($topic, $extra, $keys, $flow = $cfg.flow, $thread = $null) 
   Log "新題目，出席：$names" 'Cyan'
   $mt = @{ Id=(NewId); Thread="$($thread.Id)"; Topic=$topic; Extra=$extra; Time=(Get-Date -Format 'yyyy-MM-dd HH:mm'); First=@{}; Review=@{}; Tags=@{}; Round=0; Final=''; Chair='' }
   $p=@{}; $w=@{}; $bg=''; if ($extra) { $bg="先前討論的背景（供參考，請接著聊；背景可能有錯，發現問題要指出來）：`n$extra`n`n" }
-  $len = '300 字內寫出：結論、關鍵依據、最大疑點。網址另列，不算字數。'
-  if ($flow -eq 'each' -or $keys) { $len = '照題目需要的長度回答，寫出查到的內容、你自己的看法和理由，最多 800 字；簡單的問題簡短回答就好。網址另列，不算字數。' }
+  $max = 1500; if ($flow -eq 'each' -or $keys) { $max = 2000 }
+  $len = "先找出使用者問了哪幾件事、開了哪些條件，再照順序逐項回答，一項都不要漏；建議要符合他說過的條件，不符合的要講明。開頭先用 3 行內寫最重要的答案，再寫各項的具體內容、依據和最大疑點。哪一項沒查到就直說沒查到，不要跳過。簡單的問題幾句話就好，不要硬拆項目；複雜的最多 $max 字，不要灌水。網址另列，不算字數。"
   foreach ($m in $act) {
     $w[$m.Key]=$cfg.way[$m.Key]
     $web = '這題不要上網，直接回答。'; if ($w[$m.Key] -eq 'web') { $web = '需要最新或可查證的資訊時，請實際上網查，並附網址；不需要就直接回答。' }
     $p[$m.Key]="今天是 $(Get-Date -Format 'yyyy-MM-dd')。`n$($bg)問題：$topic`n`n$web`n$len"
   }
-  try { $mt.First = AskAll $p $w (Limit 240) { param($a,$b) EditMsg $msg "✅ 已收件，各自回答中…（$a/$b）" (StopKb) } } catch { if (-not $script:abort) { throw }; if ($script:abort -eq 'join') { EditMsg $msg '🔁 已停下，帶著補充重新開會。' } else { EditMsg $msg '⏹ 已停止這一題。前面聊過的都還在，直接打字可以繼續。' }; return }
+  try { $mt.First = AskAll $p $w (Limit 480) { param($a,$b) EditMsg $msg "✅ 已收件，各自回答中…（$a/$b）" (StopKb) } } catch { if (-not $script:abort) { throw }; if ($script:abort -eq 'join') { EditMsg $msg '🔁 已停下，帶著補充重新開會。' } else { EditMsg $msg '⏹ 已停止這一題。前面聊過的都還在，直接打字可以繼續。' }; return }
   SaveMeet $mt
   if ($act.Count -ge 2 -and $flow -eq 'table' -and -not $keys) {
     try { [void](Discuss $mt $msg) } catch {
