@@ -1,5 +1,5 @@
 {
- "version": "1.7",
- "sha256": "862bfcc1c68cb1eff43ca05b951fb3b47f466a7e0f62aedaadee4aebd297a79e",
- "notes": "可以連續對話了：直接打字就會接著聊，關機後也接得上。新增 /new 開新話題、/topics 話題清單、/sum 看重點（一家寫、另一家檢查）。"
+ "version": "1.8",
+ "sha256": "78f94db98fd7f5bbcce534494abf4d95ed8aa42bc7f71590460f6750d3fd774c",
+ "notes": "圓桌會打招呼了：醒來、睡覺的訊息更有趣，也會說誰到了、誰沒來。問「醒了嗎」會直接回答，不用開會。"
 }

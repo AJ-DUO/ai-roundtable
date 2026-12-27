@@ -82,6 +82,9 @@ elif sc=='sleep':
   if 'nosleep' in sys.argv: ck('失敗有說明',wait(txt('沒有成功睡眠',n)))
   else: ck('喚醒通知',wait(txt('筆電醒了',n)))
   n=len(log);msg('陌生 /sleep',u=7);msg('/sleep',u=7);time.sleep(2);ck('陌生人不能讓筆電睡',len(log)==n)
+  if 'nosleep' not in sys.argv:
+    w=wait(txt('筆電醒了',0))[1]['text'];print(w);ck('到齊招呼',not '沒來' in w and '沒有人' not in w)
+    n=len(log);msg('醒了嗎',age=4000);time.sleep(1.5);ck('舊招呼不問開會',len(log)==n)
   msg('/status');ck('喚醒後正常',wait(txt('執行中',n)))
 elif sc=='upd':
   r=wait(txt('有新版 v9.9'));ck('主動通知新版',r);d=r[1]['reply_markup']['inline_keyboard'][0]
@@ -89,10 +92,13 @@ elif sc=='upd':
   cb(d[0]['callback_data']);k=sys.argv[4]
   if k=='upd_ok':
     ck('更新成功',wait(txt('已更新到 v9.9',n)));n2=len(log);msg('/update');ck('已是最新',wait(txt('已經是最新版 v9.9',n2)));msg('/status');ck('更新後正常',wait(txt('v9.9 執行中',n2)));ck('只更新一次',str(log).count('正在重新啟動')==1)
-  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v1.7',n)));msg('/status');ck('換回後正常',wait(txt('v1.7 執行中',n)))
-  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v1.7 執行中',n)))
+  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v1.8',n)));msg('/status');ck('換回後正常',wait(txt('v1.8 執行中',n)))
+  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v1.8 執行中',n)))
   if k=='upd_head': ck('擋下啟動方式不同',wait(txt('需要手動下載',n)))
 elif sc=='cancel':
+  n=len(log);msg('圓桌，醒了嗎？');r=wait(txt('👋 醒著',n));ck('招呼不開會',r and '已收件' not in str(log[n:]))
+  cb('s:on:gemini');time.sleep(1);n=len(log);msg('在嗎');r=wait(txt('Gemini 今天沒來',n));ck('缺席照實說',r);print(r and r[1]['text']);cb('s:on:gemini')
+  n=len(log);msg('他昨天醒了嗎？查一下新聞');ck('一般問題照常開會',wait(txt('整理，討論',n)));n=len(log);msg('/new');wait(txt('開新話題',n))
   n=len(log);msg('/max');r=wait(txt('請輸入問題',n));b=r[1]['reply_markup']['inline_keyboard'][0][0];cb(b['callback_data']);ck('按鈕取消',wait(txt('已取消',n)))
   n=len(log);msg('/each');wait(txt('請輸入問題',n));msg('/cancel');ck('指令取消',wait(txt('已取消',n)))
   n=len(log);msg('/cancel');ck('沒有可取消',wait(txt('沒有需要取消',n)))
