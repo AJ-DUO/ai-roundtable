@@ -11,7 +11,7 @@ exit
 #PSSTART
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '2.2'
+$Version = '2.3'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 try { [Console]::OutputEncoding = $utf8 } catch {}
 try { [Console]::InputEncoding = $utf8 } catch {}
@@ -778,6 +778,7 @@ function SetKb {
   }
   $kb += ,@((Btn '🚀 全部最高' 's:tp:all'), (Btn '🤖 全部自動' 's:au:all'), (Btn '↩️ 恢復上次' 's:pv:all'))
   $kb += ,@((Btn "流程：$($flowName[$cfg.flow])" 's:fl:all'))
+  $kb += ,@((Btn '📊 看用量' 'q:new'))
   return ,$kb
 }
 # ---------- 一鍵切換 ----------
@@ -1052,6 +1053,7 @@ function OnButton($cb) {
     SaveCfg; EditMsg $mid (SetText $note) (SetKb); return
   }
   if ($d[0] -eq 'q') {
+    if ($d[1] -eq 'new') { ShowUsage 0; return }
     if ($d[1] -eq 'claude' -and (M 'claude').Ready) {
       EditMsg $mid '⏳ 請 Claude 回一個字，取得最新數字…'
       $x = StartProc (M 'claude') @('-p','--safe-mode','--no-session-persistence','--output-format','stream-json','--verbose','--tools','','--model','haiku') '只回答：好'

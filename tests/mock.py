@@ -93,8 +93,8 @@ elif sc=='upd':
   cb(d[0]['callback_data']);k=sys.argv[4]
   if k=='upd_ok':
     ck('更新成功',wait(txt('已更新到 v9.9',n)));n2=len(log);msg('/update');ck('已是最新',wait(txt('已經是最新版 v9.9',n2)));msg('/status');ck('更新後正常',wait(txt('v9.9 執行中',n2)));ck('只更新一次',str(log).count('正在重新啟動')==1)
-  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.2',n)));msg('/status');ck('換回後正常',wait(txt('v2.2 執行中',n)))
-  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.2 執行中',n)))
+  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.3',n)));msg('/status');ck('換回後正常',wait(txt('v2.3 執行中',n)))
+  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.3 執行中',n)))
   if k=='upd_head': ck('擋下啟動方式不同',wait(txt('需要手動下載',n)))
 elif sc=='cancel':
   n=len(log);msg('連結題第一行很長很長很長很長很長很長很長很長很長很長\n第二行不要出現');r=wait(lambda e:e in log[n:] and '📋' in str(e[1].get('text','')));t=r[1]['text'];print(t[:160]);ck('標題只留一行','第二行' not in t and len(t.split('\n')[0])<=28)
@@ -164,6 +164,7 @@ elif sc=='each':
 elif sc=='usage':
   E=lambda n:lambda e:e in log[n:] and e[0]=='editMessageText' and '圓桌自己的統計' in e[1]['text']
   n=len(log);msg('/usage');r=wait(E(n));print(r and r[1]['text']);t=r[1]['text'];ck('ChatGPT','5 小時：▰▰▰▰▱▱▱▱▱▱ 用了 42%' in t and '本週：▰▱' in t);ck('Gemini','81% left' in t and 'GPT' not in t.split('🔵')[1].split('📊')[0]);ck('Claude 還沒資料','還沒有資料' in t and '今天 0 場' in t)
+  n=len(log);msg('/settings');r=wait(txt('圓桌設定',n));ck('設定頁有用量按鈕',r[1]['reply_markup']['inline_keyboard'][-1][0]['callback_data']=='q:new');n=len(log);cb('q:new',m=3);r=wait(E(n));ck('另開訊息，不蓋掉設定頁',r and r[1]['message_id']!=3)
   n=len(log);cb('q:claude');r=wait(E(n));ck('更新 Claude',r and '用了 28%' in r[1]['text'])
   n=len(log);msg('問題');wait(txt('整理，討論',n));n=len(log);msg('/usage');r=wait(E(n));print(r and r[1]['text'].split('📊')[1]);ck('今天統計','今天 1 場' in r[1]['text'] and 'ChatGPT：今天 1' in r[1]['text'])
 elif sc=='gone':
