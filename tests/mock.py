@@ -1,7 +1,7 @@
 import os
 import json,time,threading,sys,re
 from http.server import *
-polls=[0];multi=[0];log=[];ups=[];uid=[100];mid=[0];done=threading.Event()
+reject=[0];polls=[0];multi=[0];log=[];ups=[];uid=[100];mid=[0];done=threading.Event()
 def add(**k): uid[0]+=1; ups.append(dict(update_id=uid[0],**k))
 def msg(t,u=42,age=0): add(message=dict(message_id=1,date=int(time.time())-age,text=t,chat=dict(id=u,type='private'),**{'from':dict(id=u)}))
 def cb(d,m=5,u=42,mt=''): add(callback_query=dict(id='c',data=d,message=dict(message_id=m,text=mt),**{'from':dict(id=u)}))
@@ -24,7 +24,7 @@ class H(BaseHTTPRequestHandler):
       if m in('sendDocument','sendPhoto'): log.append((m,b.decode('utf8','replace')))
       else: log.append((m,json.loads(b)))
       if m=='sendMessage': mid[0]+=1; r=dict(message_id=mid[0])
-    d=json.dumps(dict(ok=True,result=r)).encode();s.send_response(200);s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d)
+    d=json.dumps(dict(ok=False,error_code=400) if reject[0] and m=='sendMessage' and b'copy_text' in b else dict(ok=True,result=r)).encode();s.send_response(200);s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d)
 srv=ThreadingHTTPServer(('127.0.0.1',int(sys.argv[1])),H);threading.Thread(target=srv.serve_forever,daemon=True).start()
 def wait(f,n=25):
   t=time.time()
@@ -94,8 +94,8 @@ elif sc=='upd':
   cb(d[0]['callback_data']);k=sys.argv[4]
   if k=='upd_ok':
     ck('更新成功',wait(txt('已更新到 v9.9',n)));n2=len(log);msg('/update');ck('已是最新',wait(txt('已經是最新版 v9.9',n2)));msg('/status');ck('更新後正常',wait(txt('v9.9 執行中',n2)));ck('只更新一次',str(log).count('正在重新啟動')==1)
-  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.7',n)));msg('/status');ck('換回後正常',wait(txt('v2.7 執行中',n)))
-  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.7 執行中',n)))
+  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.8',n)));msg('/status');ck('換回後正常',wait(txt('v2.8 執行中',n)))
+  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.8 執行中',n)))
   if k=='upd_head': ck('擋下啟動方式不同',wait(txt('需要手動下載',n)))
 elif sc=='cancel':
   n=len(log);msg('連結題第一行很長很長很長很長很長很長很長很長很長很長\n第二行不要出現');r=wait(lambda e:e in log[n:] and '📋' in str(e[1].get('text','')));t=r[1]['text'];print(t[:160]);ck('標題只留一行','第二行' not in t and len(t.split('\n')[0])<=28)
@@ -156,6 +156,15 @@ elif sc in('topic','topic2'):
     n=len(log);msg('/topics');r=wait(txt('話題清單',n));b=[x[0] for x in r[1]['reply_markup']['inline_keyboard']];print([x['text'] for x in b]);ck('清單',len(b)==3 and b[0]['text'].startswith('👉 YT創遊戲・9 題'))
     cb(b[1]['callback_data']);wait(txt('已切換到「別的事情橘子',n));r,p=ask('橘子續');ck('切換話題','🧵 第 2 題' in r['text'] and '預算' not in p[0][1])
     n=len(log);cb('t:ls:0',mt='🧵 話題清單');ck('清單原地更新',wait(lambda e:e in log[n:] and e[0]=='editMessageText'))
+elif sc=='copy':
+  def u(e,x): t=e['text'].encode('utf-16-le');return t[x['offset']*2:(x['offset']+x['length'])*2].decode('utf-16-le')
+  n=len(log);msg('/new 文案');wait(txt('已開新話題',n));n=len(log);msg('文案題 幫我寫');r=wait(txt('整理，討論',n))[1];print(r['text'][:260]);p=[u(r,x) for x in r['entities'] if x['type']=='pre'];L=[u(r,x) for x in r['entities'] if x['type']=='text_link']
+  ck('三個框各自獨立',len(p)==3 and p[0]=='😀您好，**想請問** 12/31 有停車位嗎？\n第二行' and p[1]=='有停車位嗎？' and p[2]=='很長的內文'*80);ck('框外照舊',L==['參考','官網'] and '```' not in r['text'] and '**兩種' not in r['text'] and '📋 ①' in r['text'])
+  k=r['reply_markup']['inline_keyboard'];ck('短的有按鈕',[b['text'] for b in k[0]]==['📋 複製①','📋 複製②'] and k[0][0]['copy_text']['text']==p[0] and 'callback_data' not in k[0][0]);ck('原本按鈕還在',k[1][0]['callback_data'].startswith('v:') and k[-1][0]['callback_data']=='t:new')
+  i=k[1][0]['callback_data'].split(':')[1];cb('x:'+i);d=wait(lambda e:e[0]=='sendDocument')[1];ck('匯出沒有符號','```' not in d and '有停車位嗎' in d)
+  n=len(log);msg('/each 文案題 各自');r=wait(txt('第 2 題',n));a=[e[1] for e in log[n:] if e[0]=='sendMessage' and 'entities' in e[1]];q=[u(e,x) for e in a for x in e['entities'] if x['type']=='pre'];ck('三家共九個框',len(q)==9 and all(x in p for x in q) and '📋 ⑨' in str([e['text'] for e in a]))
+  n=len(log);msg('/new');wait(txt('開新話題',n));n=len(log);msg('一般問題');r=wait(txt('整理，討論',n))[1];ck('一般問題沒有框','pre' not in str(r.get('entities')) and 'copy_text' not in str(r))
+  n=len(log);reject[0]=1;msg('文案題 拒收');r=wait(txt('第 2 題',n));time.sleep(1);r=[e[1] for e in log[n:] if '第 2 題' in str(e[1].get('text',''))][-1];ck('格式被拒仍送達','entities' not in r and 'copy_text' not in str(r) and r['reply_markup']['inline_keyboard'][0][0]['callback_data'].startswith('v:'))
 elif sc=='name':
   Q='今年要結束了 我老婆想去101看煙火跨年 但通常塞爆怎麼辦'
   def ask(q):

@@ -19,5 +19,6 @@ if '慢題' in q: time.sleep(2.5)
 f=open(os.environ['RT_DATA']+'/prompts.txt','a');f.write(json.dumps(['gpt',q],ensure_ascii=False)+'\n');f.close()
 print('ARGS',sys.argv,file=open(os.environ['RT_DATA']+'/args.txt','a'))
 if 'live' in sys.argv: print(json.dumps({"type":"item.completed","item":{"type":"web_search"}}))
-print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"（模擬GPT）**同意**，"+("長文"*2500 if "長文" in q and "匿名" not in q else "乙店")+("\n## 建議\n😀搭[統聯](https://x.tw/a_(b))，好" if "連結題" in q else "")+("測試重點：預算五萬" if "重點摘要" in q and "預算五萬" in q else "測試重點：一般" if "重點摘要" in q else "")+("\n話題名稱：跨年看101" if "話題名稱" in q else "")}},ensure_ascii=False))
+T=open(os.path.dirname(os.path.abspath(__file__))+"/copy.txt").read() if "文案題" in q else ""
+print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":T or "（模擬GPT）**同意**，"+("長文"*2500 if "長文" in q and "匿名" not in q else "乙店")+("\n## 建議\n😀搭[統聯](https://x.tw/a_(b))，好" if "連結題" in q else "")+("測試重點：預算五萬" if "重點摘要" in q and "預算五萬" in q else "測試重點：一般" if "重點摘要" in q else "")+("\n話題名稱：跨年看101" if "話題名稱" in q else "")}},ensure_ascii=False))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":5000,"output_tokens":50}}))

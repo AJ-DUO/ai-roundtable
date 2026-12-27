@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '2.7'
+$Version = '2.8'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 try { [Console]::OutputEncoding = $utf8 } catch {}
 try { [Console]::InputEncoding = $utf8 } catch {}
@@ -177,21 +177,56 @@ function Linkify($t) {
   }
   [void]$out.Append($t.Substring($pos)); return @{ Text=$out.ToString(); Ents=$ents }
 }
-function SendMsg($text, $kb = $null) {
-  $text = Clean $text; $parts = @()
-  while ($text.Length -gt 3800) {
-    $cut = $text.LastIndexOf("`n", 3800); if ($cut -lt 1500) { $cut = 3800 }
-    $parts += $text.Substring(0, $cut); $text = $text.Substring($cut).TrimStart("`n")
+# 複製框：``` 包起來的內容，原樣保留，不清符號
+$boxRx = '(?ms)^([ \t]*)(`{3,})[^\n`]*\n(.*?)\n?[ \t]*\2[ \t]*$'
+$boxRule = '使用者請你寫要拿去貼上的文字時（訊息、文案、標題、信件、提示詞等），或他說要分開複製時，把每一段要複製的內容各自放進一個 ``` 框：框的前一行寫短標題，不用編號；框內只放可以直接貼上的文字，不加說明也不加 Markdown 符號。說明和建議寫在框外。其他情況一律不要用 ``` 框。'
+# 切成幾則訊息，每則有文字、格式和可複製的段落；一個框盡量不拆開
+function Layout($text) {
+  $text = "$text" -replace "`r`n","`n"; $segs=@(); $pos=0
+  foreach ($m in [regex]::Matches($text, $boxRx)) {
+    $c = $m.Groups[3].Value; if ($m.Groups[1].Length) { $c = $c -replace "(?m)^[ \t]{1,$($m.Groups[1].Length)}",'' }; $c = $c.Trim("`n")
+    $segs += @{ T=$text.Substring($pos, $m.Index-$pos); Box=$false }; $pos = $m.Index+$m.Length
+    if ($c.Trim()) { $segs += @{ T=$c; Box=$true } }
   }
-  $parts += $text; $last = $null
+  $segs += @{ T=$text.Substring($pos); Box=$false }
+  $many = @($segs | Where-Object { $_.Box }).Count -ge 2; $k=0; $out=@(); $new = { @{ Text=''; Ents=@(); Copy=@() } }; $cur = & $new
+  foreach ($g in $segs) {
+    $t = $g.T; $mark=''
+    if ($g.Box) { if ($many) { $k++; $mark = "$k."; if ($k -le 20) { $mark = "$([char](0x2460+$k-1))" } } }
+    else { $t = (Clean $t) -replace '(?m)^[ \t]*`{3,}[^\n`]*$','' }
+    while ($t) {
+      $head=''; if ($mark) { $head = "📋 $mark`n" }
+      if ($cur.Text -and $cur.Text.Length + $head.Length + [Math]::Min($t.Length,3700) -gt 3800 -and ($g.Box -or $cur.Text.Length -gt 1500)) { $out += $cur; $cur = & $new }
+      if (-not $cur.Text) { $t = $t.TrimStart("`n") }; if (-not $t) { break }
+      $room = 3800 - $cur.Text.Length - $head.Length; $x=$t; $t=''
+      if ($x.Length -gt $room) { $cut = $x.LastIndexOf("`n", $room); if ($cut -lt [Math]::Min(1500, $room/2)) { $cut = $room; if ([char]::IsHighSurrogate($x[$cut-1])) { $cut-- } }; $t = $x.Substring($cut).TrimStart("`n"); $x = $x.Substring(0, $cut) }
+      if ($g.Box) {
+        if ($cur.Text -and -not $cur.Text.EndsWith("`n")) { $cur.Text += "`n" }
+        $cur.Text += $head; $cur.Ents += @{ type='pre'; offset=$cur.Text.Length; length=$x.Length }; $cur.Text += $x
+        if ($x.Length -le 256 -and -not $t) { $cur.Copy += @{ text="📋 複製$mark"; copy_text=@{ text=$x } } }
+      } else {
+        $lk = Linkify $x; foreach ($e in $lk.Ents) { $e.offset += $cur.Text.Length; $cur.Ents += $e }; $cur.Text += $lk.Text
+      }
+      if ($t) { $out += $cur; $cur = & $new }
+    }
+  }
+  if ($cur.Text.Trim()) { $out += $cur }
+  return ,$out
+}
+function SendMsg($text, $kb = $null) {
+  $parts = Layout $text; $last = $null
   for ($i = 0; $i -lt $parts.Count; $i++) {
-    if (-not $parts[$i].Trim()) { continue }
-    $lk = Linkify $parts[$i]
-    $b = @{ chat_id=$cfg.owner; text=$lk.Text; link_preview_options=@{ is_disabled=$true } }; if ($lk.Ents.Count) { $b.entities = @($lk.Ents) }
-    if ($kb -and $i -eq $parts.Count - 1) { $b.reply_markup = @{ inline_keyboard=$kb } }
+    $p = $parts[$i]; if (-not $p.Text.Trim()) { continue }
+    $rows=@(); for ($c=0; $c -lt $p.Copy.Count; $c+=3) { $rows += ,@($p.Copy[$c..([Math]::Min($c+2,$p.Copy.Count-1))]) }
+    $own=@(); if ($kb -and $i -eq $parts.Count - 1) { $own = @($kb) }
+    $b = @{ chat_id=$cfg.owner; text=$p.Text; link_preview_options=@{ is_disabled=$true } }; if ($p.Ents.Count) { $b.entities = @($p.Ents) }
+    if ($rows.Count + $own.Count) { $b.reply_markup = @{ inline_keyboard=@($rows + $own) } }
     $last = Tg 'sendMessage' $b
     if ($last -and -not $last.ok -and $last.parameters.retry_after) { Start-Sleep -Seconds ([Math]::Min(60, [int]$last.parameters.retry_after)); $last = Tg 'sendMessage' $b }
-    if ($last -and -not $last.ok -and $b.entities) { $b.Remove('entities'); $b.text = $parts[$i]; $last = Tg 'sendMessage' $b }
+    if ($last -and -not $last.ok -and ($p.Ents.Count -or $rows.Count)) {
+      # 格式不被接受時，至少把文字和原本的按鈕送到
+      $b.Remove('entities'); $b.Remove('reply_markup'); if ($own.Count) { $b.reply_markup = @{ inline_keyboard=$own } }; $last = Tg 'sendMessage' $b
+    }
     if (-not $last) { Start-Sleep -Seconds 3; $last = Tg 'sendMessage' $b }
   }
   if ($last -and $last.ok) { return [long]$last.result.message_id }
@@ -776,7 +811,7 @@ function Discuss($mt, $msg) {
   if ($th -and (NeedName $th $mt.Topic)) { $name = "`n`n結論寫完後另起一行，只寫「話題名稱：」加上這個話題的短名稱，10 個字以內。"; if ($th.Turns.Count) { $name += "這個話題的第一題是：$(Cut $th.Turns[0].Q 300)" } }
   foreach ($c in @($order | Select-Object -First 2)) {
     EditMsg $msg "📝 $($c.Name) 整理結論中…" (StopKb)
-    $q = "$($extra)問題：$($mt.Topic)`n`n$blind$notes`n請統整成給一般人看的結論，不要偏袒任何一份，也不要提到甲乙丙的代號。不要複述題目，開頭用 3 行內直接給最重要的答案。接著照使用者問的順序逐項回答，每項寫出具體的建議（名稱、地點、價格、時間、做法等，回答裡有的才寫），並對照他開的條件。然後視需要寫：幾份回答不一致的地方、還沒查清的、需要他決定的事，沒有就省略。寫完前對照原題檢查一次，漏掉的補上；大家都沒回答到的，直接寫沒查到，不要自己編。引用同一個網頁只算一份來源，重要來源附網址。簡單的問題幾句話就好；複雜的最多 3000 字，不要灌水，也不要為了縮短而省略具體內容。不需要上網。$name"
+    $q = "$($extra)問題：$($mt.Topic)`n`n$blind$notes`n請統整成給一般人看的結論，不要偏袒任何一份，也不要提到甲乙丙的代號。不要複述題目，開頭用 3 行內直接給最重要的答案。接著照使用者問的順序逐項回答，每項寫出具體的建議（名稱、地點、價格、時間、做法等，回答裡有的才寫），並對照他開的條件。然後視需要寫：幾份回答不一致的地方、還沒查清的、需要他決定的事，沒有就省略。寫完前對照原題檢查一次，漏掉的補上；大家都沒回答到的，直接寫沒查到，不要自己編。引用同一個網頁只算一份來源，重要來源附網址。簡單的問題幾句話就好；複雜的最多 3000 字，不要灌水，也不要為了縮短而省略具體內容。$($boxRule)不需要上網。$name"
     $f = AskAll @{ $c.Key=$q } @{ $c.Key='chat' } (Limit 360) $null
     $mt.Chair=$c.Key
     if ($f[$c.Key].Ok) { $mt.Final=$f[$c.Key].Text; $mt.FinalUse=@{ In=$f[$c.Key].In; Out=$f[$c.Key].Out }; if ($name) { TakeTitle $mt }; break }
@@ -804,7 +839,7 @@ function HoldMeeting($topic, $extra, $keys, $flow = $cfg.flow, $thread = $null) 
   $mt = @{ Id=(NewId); Thread="$($thread.Id)"; Topic=$topic; Extra=$extra; Time=(Get-Date -Format 'yyyy-MM-dd HH:mm'); First=@{}; Review=@{}; Tags=@{}; Round=0; Final=''; Chair='' }
   $p=@{}; $w=@{}; $bg=''; if ($extra) { $bg="先前討論的背景（供參考，請接著聊；背景可能有錯，發現問題要指出來）：`n$extra`n`n" }
   $max = 2000; if ($flow -eq 'each' -or $keys) { $max = 3000 }
-  $len = "先找出使用者問了哪幾件事、開了哪些條件，再照順序逐項回答，一項都不要漏，但不要複述題目；建議要符合他說過的條件，不符合的要講明。開頭先用 3 行內寫最重要的答案，再寫各項的具體內容、依據和最大疑點。哪一項沒查到就直說沒查到，不要跳過。簡單的問題幾句話就好，不要硬拆項目；複雜的最多 $max 字，不要灌水。網址另列，不算字數。"
+  $len = "先找出使用者問了哪幾件事、開了哪些條件，再照順序逐項回答，一項都不要漏，但不要複述題目；建議要符合他說過的條件，不符合的要講明。開頭先用 3 行內寫最重要的答案，再寫各項的具體內容、依據和最大疑點。哪一項沒查到就直說沒查到，不要跳過。簡單的問題幾句話就好，不要硬拆項目；複雜的最多 $max 字，不要灌水。網址另列，不算字數。$boxRule"
   foreach ($m in $act) {
     $w[$m.Key]=$cfg.way[$m.Key]
     $web = '這題不要上網，直接回答。'; if ($w[$m.Key] -eq 'web') { $web = '需要最新或可查證的資訊時，請實際上網查，並附網址；不需要就直接回答。' }
@@ -841,7 +876,7 @@ function MeetTxt($mt) {
   if ($mt.Final) { $t += "== 結論（$((M $mt.Chair).Name) 整理）==`n$($mt.Final)`n`n" }
   foreach ($m in $members) { if ($mt.First.ContainsKey($m.Key) -and $mt.First[$m.Key].Ok) { $t += "== $($m.Name) 的回答 ==`n$($mt.First[$m.Key].Text)`n`n" } }
   foreach ($m in $members) { if ($mt.Review.ContainsKey($m.Key) -and $mt.Review[$m.Key].Ok) { $t += "== $($m.Name) 的互評 ==`n$($mt.Review[$m.Key].Text)`n`n" } }
-  return (Clean $t)
+  return ((Clean $t) -replace '(?m)^[ \t]*`{3,}[^\n`]*$','────')
 }
 # ---------- 選單 ----------
 function ShortModel($k) { return ((ModelName $k) -replace '^(GPT-|Gemini )','' -replace ' 最新版$','') }
@@ -952,6 +987,8 @@ $help = @"
 /sum 看或更正這個話題的重點
 
 開會途中可以直接傳補充，會問你要併入重問，還是當下一題。
+
+要拿去貼的文字會放進框裡，點框就能複製。想分成幾段，就說「分開給我複製」。
 
 只問一家：開頭打 @gpt、@claude 或 @gemini
 例：@claude 這句話怎麼改比較好？
