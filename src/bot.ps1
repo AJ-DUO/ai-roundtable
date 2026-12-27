@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '1.8'
+$Version = '1.9'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 try { [Console]::OutputEncoding = $utf8 } catch {}
 try { [Console]::InputEncoding = $utf8 } catch {}
@@ -739,16 +739,16 @@ function DoUpdate($mid) {
 # 招呼語：照實際出席狀況說，不呼叫 AI，不用額度
 function Seats {
   $here = @(Active | ForEach-Object { $_.Name }); $gone = @($members | ForEach-Object { $_.Name } | Where-Object { $here -notcontains $_ })
-  if (-not $here.Count) { return '不過目前沒有人出席，傳 /settings 看看。' }
-  if (-not $gone.Count) { return (Get-Random -InputObject @('大家都到齊了，請出題！','三位都入座了，茶也泡好了。','全員到齊，今天想聊什麼？','三位大神已就位，等你開口。','椅子都坐滿了，可以開會了。')) }
-  return "$($here -join '、') 已入座，$($gone -join '、') 今天沒來。"
+  if (-not $here.Count) { return '報告老闆，今天沒有人出席，傳 /settings 看看。' }
+  if (-not $gone.Count) { return (Get-Random -InputObject @('大家都到齊了，老闆請說。','大家都到齊了，BOSS 請說。','三位都準備好了，等老闆指示。')) }
+  return "報告老闆，$($here -join '、') 到了，$($gone -join '、') 今天請假。"
 }
 function IsHello($t) { return ("$t" -match '^\s*(圓桌|大家|你們|各位|筆電|电脑|電腦|哈囉|嗨|[,，\s])*(醒了|醒著|醒着|起床了?|在|還在|还在|到齊了?|到齐了?)(嗎|吗|嘛|沒|没)[\s?？!！~～]*$') }
 
 # 讓筆電睡眠（不是關機），程式和畫面都會保留。超過 2 分鐘的舊指令不執行，避免剛喚醒又睡著。
 function GoSleep($age) {
   if ($age -gt 120) { [void](SendMsg '這個 /sleep 是之前傳的，我沒有執行。現在要睡的話請再傳一次。'); return }
-  $bye = Get-Random -InputObject @('散會！三位先去休息。','收工，大家晚點見。','燈關了，椅子幫你留著。','三位去打個盹，有事再叫。')
+  $bye = Get-Random -InputObject @('散會！三位先去休息。','收工，大家晚點見。','大家下班了，老闆也早點休息。')
   [void](SendMsg "😴 $bye`n`n筆電 5 秒後睡眠，程式都會保留，醒了會告訴你。")
   Log '收到 /sleep，5 秒後睡眠。' 'Cyan'; Start-Sleep -Seconds 5
   $ok=$false
