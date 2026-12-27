@@ -58,23 +58,23 @@ elif sc=='model':
     n=len(log);cb(d);r=wait(lambda e:e in log[n:] and e[0]=='editMessageText' and s in json.dumps(e[1],ensure_ascii=False));return r and r[1]
   r=go('s:mo:gpt','GPT-6.3-Astra');ck('GPT 清單',r and 'Daybreak' not in str(r));print([[b['text'] for b in x] for x in r['reply_markup']['inline_keyboard']])
   ck('按鈕長度',all(len(b['callback_data'].encode())<=64 for x in r['reply_markup']['inline_keyboard'] for b in x))
-  ck('選模型',go('s:pm:gpt:gpt-6.2-sol','目前：GPT-6.2-Sol'));ck('選思考',go('s:pe:gpt:xhigh','思考極高'))
+  ck('選模型',go('s:pm:gpt:gpt-6.2-sol','目前：GPT-6.2-Sol'));ck('選思考',go('s:pe:gpt:xhigh','思考：極高'))
   ck('擋下亂填',go('s:pm:gpt:--evil','目前：GPT-6.2-Sol'))
   r=go('s:mo:gemini','Gemini Neon');ck('Gemini 清單合併',r and str(r).count('Gemini Neon')==1 and 'Orch' not in str(r));print([[b['text'] for b in x] for x in r['reply_markup']['inline_keyboard']])
-  go('s:pm:gemini:gemini-4-neon','目前：Gemini Neon');go('s:pe:gemini:xhigh','思考極高');ck('換模型修正思考',go('s:pm:gemini:gemini-4-argon','目前：Gemini Argon，思考自動'))
-  go('s:pm:claude:sonnet','目前：Sonnet');go('s:pe:claude:low','思考低');r=go('s:bk:all','圓桌設定');ck('返回',r);print([[b['text'] for b in x] for x in r['reply_markup']['inline_keyboard']])
+  go('s:pm:gemini:gemini-4-neon','目前：Gemini Neon');go('s:pe:gemini:xhigh','思考：極高');ck('換模型修正思考',go('s:pm:gemini:gemini-4-argon','目前：Gemini Argon，思考：自動'))
+  go('s:pm:claude:sonnet','目前：Sonnet');go('s:pe:claude:low','思考：低');r=go('s:bk:all','圓桌設定');ck('返回',r);print([[b['text'] for b in x] for x in r['reply_markup']['inline_keyboard']])
   n=len(log);msg('1+1=? 只要數字');r=wait(txt('整理，討論',n),40);ck('用所選模型開會',r and 'claude-sonnet' in r[1]['text']);print(r and r[1]['text'][-260:])
 elif sc=='top':
   def go(d,s):
     n=len(log);cb(d);r=wait(lambda e:e in log[n:] and e[0]=='editMessageText' and s in json.dumps(e[1],ensure_ascii=False));return r and r[1]
   B=lambda r:[[b['text'] for b in x] for x in r['reply_markup']['inline_keyboard']]
   ck('沒有可恢復',go('s:pv:all','還沒有可以恢復'))
-  go('s:pm:gpt:gpt-6.2-sol','目前：GPT-6.2-Sol');go('s:pe:gpt:medium','思考中');go('s:pm:claude:haiku','目前：Haiku')
+  go('s:pm:gpt:gpt-6.2-sol','目前：GPT-6.2-Sol');go('s:pe:gpt:medium','思考：中');go('s:pm:claude:haiku','目前：Haiku')
   r=go('s:tp:all','已全部調到最高');t=str(B(r));ck('全部最高','6.3-Astra・最高' in t and 'Opus・最高' in t and 'Neon・極高' in t);print(B(r))
   go('s:tp:all','已全部調到最高')
   t=str(B(go('s:pv:all','已恢復')));ck('恢復','6.2-Sol・中' in t and 'Haiku・自動' in t and '自動・自動' in t)
   t=str(B(go('s:pv:all','已恢復')));ck('再按換回','Astra・最高' in t);go('s:pv:all','已恢復')
-  n=len(log);msg('/max 1+1=? 只要數字');r=wait(txt('整理，討論',n),30);ck('單題最高',r and 'GPT-6.3-Astra，思考最高' in r[1]['text'] and 'opus' in r[1]['text']);print(r and r[1]['text'][-230:])
+  n=len(log);msg('/max 1+1=? 只要數字');r=wait(txt('整理，討論',n),30);ck('單題最高',r and 'GPT-6.3-Astra，思考：最高' in r[1]['text'] and 'opus' in r[1]['text']);print(r and r[1]['text'][-230:])
   n=len(log);msg('/settings');r=wait(txt('圓桌設定',n));t=str(B(r[1]));ck('自動恢復','6.2-Sol・中' in t and 'Haiku' in t)
   t=str(B(go('s:au:all','已全部改成自動')));ck('全部自動',t.count('自動・自動')==3)
 elif sc=='sleep':
@@ -93,8 +93,8 @@ elif sc=='upd':
   cb(d[0]['callback_data']);k=sys.argv[4]
   if k=='upd_ok':
     ck('更新成功',wait(txt('已更新到 v9.9',n)));n2=len(log);msg('/update');ck('已是最新',wait(txt('已經是最新版 v9.9',n2)));msg('/status');ck('更新後正常',wait(txt('v9.9 執行中',n2)));ck('只更新一次',str(log).count('正在重新啟動')==1)
-  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.5',n)));msg('/status');ck('換回後正常',wait(txt('v2.5 執行中',n)))
-  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.5 執行中',n)))
+  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.6',n)));msg('/status');ck('換回後正常',wait(txt('v2.6 執行中',n)))
+  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.6 執行中',n)))
   if k=='upd_head': ck('擋下啟動方式不同',wait(txt('需要手動下載',n)))
 elif sc=='cancel':
   n=len(log);msg('連結題第一行很長很長很長很長很長很長很長很長很長很長\n第二行不要出現');r=wait(lambda e:e in log[n:] and '📋' in str(e[1].get('text','')));t=r[1]['text'];print(t[:160]);ck('標題只留一行','第二行' not in t and len(t.split('\n')[0])<=28)
@@ -105,7 +105,7 @@ elif sc=='cancel':
   n=len(log);msg('/max');r=wait(txt('請輸入問題',n));b=r[1]['reply_markup']['inline_keyboard'][0][0];cb(b['callback_data']);ck('按鈕取消',wait(txt('已取消',n)))
   n=len(log);msg('/each');wait(txt('請輸入問題',n));msg('/cancel');ck('指令取消',wait(txt('已取消',n)))
   n=len(log);msg('/cancel');ck('沒有可取消',wait(txt('沒有需要取消',n)))
-  n=len(log);msg('1+1=? 只要數字');r=wait(txt('整理，討論',n));ck('取消後照原設定',r and '思考最高' not in r[1]['text'] and '模型自動，思考自動' in r[1]['text'])
+  n=len(log);msg('1+1=? 只要數字');r=wait(txt('整理，討論',n));ck('取消後照原設定',r and '思考：最高' not in r[1]['text'] and '模型自動，思考：自動' in r[1]['text'])
   n=len(log);msg('/settings');r=wait(txt('圓桌設定',n));print(r[1]['text']);print([[b['text'] for b in x] for x in r[1]['reply_markup']['inline_keyboard']])
 elif sc in('live1','live2'):
   def P():
@@ -155,6 +155,21 @@ elif sc in('topic','topic2'):
     n=len(log);msg('/topics');r=wait(txt('話題清單',n));b=[x[0] for x in r[1]['reply_markup']['inline_keyboard']];print([x['text'] for x in b]);ck('清單',len(b)==3 and b[0]['text'].startswith('👉 YT創遊戲・9 題'))
     cb(b[1]['callback_data']);wait(txt('已切換到「別的事情橘子',n));r,p=ask('橘子續');ck('切換話題','橘子・第 2 題' in r['text'] and '預算' not in p[0][1])
     n=len(log);cb('t:ls:0',mt='🧵 話題清單');ck('清單原地更新',wait(lambda e:e in log[n:] and e[0]=='editMessageText'))
+elif sc=='name':
+  Q='今年要結束了 我老婆想去101看煙火跨年 但通常塞爆怎麼辦'
+  def ask(q):
+    n=len(log);msg(q);r=wait(lambda e:e in log[n:] and '📋' in str(e[1].get('text','')),20);return r and r[1]
+  def P(): return [json.loads(l)[1] for l in open('data_%s/prompts.txt'%sys.argv[3])]
+  r=ask('/each '+Q);t=r['text'];ck('沒結論時尾巴不重複問題',t.endswith('🧵 第 1 題\n直接打字就會接著聊'))
+  r=ask('那幾點要到');t=r['text'];print(t);ck('自動取名',t.endswith('🧵 跨年看101・第 2 題'));ck('結論不露出名稱行','話題名稱' not in t);ck('取名看第一題','這個話題的第一題是：今年要結束了' in P()[-1])
+  ck('思考有冒號','思考：自動' in t)
+  k=len(P());r=ask('第三題');ck('有名字就不再取',not any('話題名稱' in p for p in P()[k:]) and r['text'].endswith('🧵 跨年看101・第 3 題'))
+  def rn(): 
+    n=len(log);msg('/topics');b=wait(txt('話題清單',n))[1]['reply_markup']['inline_keyboard'][0][0];n=len(log);cb(b['callback_data']);x=wait(txt('已切換到',n))[1]['reply_markup']['inline_keyboard'][0];n=len(log);cb(x[0]['callback_data']);ck('問新名字',x[0]['text']=='✏️ 改名' and wait(txt('要改成什麼名字',n)))
+  k=len(P());rn();n=len(log);msg('太長'*11);ck('太長請重打',wait(txt('名字太長了',n)));n=len(log);msg('101跨年計畫');ck('改名',wait(txt('已改名為「101跨年計畫」',n)))
+  rn();n=len(log);msg('/cancel');ck('可取消改名',wait(txt('已取消',n)));ck('改名不用額度',len(P())==k)
+  r=ask('第四題');ck('改名後內容還在',r['text'].endswith('🧵 101跨年計畫・第 4 題') and '101看煙火' in P()[-1])
+  n=len(log);msg('/new');wait(txt('開新話題',n));r=ask(Q);ck('第一題就取名','🧵 跨年看101・第 1 題\n直接打字' in r['text'])
 elif sc=='each':
   n=len(log);msg('/each 長文 貓狗哪個好養？30字');r=wait(txt('Gemini：出席',n));ck('各自回答不總結',r and '整理，討論' not in str(log[n:]));kb=[b for x in r[1]['reply_markup']['inline_keyboard'] for b in x];b=[b for b in kb if '請他們互評' in b['text']];ck('有互評按鈕',b)
   ck('三家都在',all(x in str(log[n:]) for x in ['🟢 ChatGPT','🟠 Claude','🔵 Gemini']))
