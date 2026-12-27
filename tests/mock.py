@@ -1,6 +1,6 @@
 import json,time,threading,sys,re
 from http.server import *
-log=[];ups=[];uid=[100];mid=[0];done=threading.Event()
+polls=[0];multi=[0];log=[];ups=[];uid=[100];mid=[0];done=threading.Event()
 def add(**k): uid[0]+=1; ups.append(dict(update_id=uid[0],**k))
 def msg(t,u=42,age=0): add(message=dict(message_id=1,date=int(time.time())-age,text=t,chat=dict(id=u,type='private'),**{'from':dict(id=u)}))
 def cb(d,m=5,u=42,mt=''): add(callback_query=dict(id='c',data=d,message=dict(message_id=m,text=mt),**{'from':dict(id=u)}))
@@ -12,11 +12,12 @@ class H(BaseHTTPRequestHandler):
   def do_POST(s):
     b=s.rfile.read(int(s.headers.get('Content-Length',0)));m=s.path.split('/')[-1];r=True
     if m=='getUpdates':
-      o=json.loads(b)['offset'];t=time.time()
+      o=json.loads(b)['offset'];t=time.time();polls[0]+=1;multi[0]=max(multi[0],polls[0])
       while time.time()-t<1:
         r=[u for u in ups if u['update_id']>=o]
         if r:break
         time.sleep(.05)
+      polls[0]-=1
     elif m=='getMe': r=dict(username='mockbot')
     else:
       if m=='sendDocument': log.append((m,b.decode('utf8','replace')))
@@ -92,8 +93,8 @@ elif sc=='upd':
   cb(d[0]['callback_data']);k=sys.argv[4]
   if k=='upd_ok':
     ck('更新成功',wait(txt('已更新到 v9.9',n)));n2=len(log);msg('/update');ck('已是最新',wait(txt('已經是最新版 v9.9',n2)));msg('/status');ck('更新後正常',wait(txt('v9.9 執行中',n2)));ck('只更新一次',str(log).count('正在重新啟動')==1)
-  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v1.9',n)));msg('/status');ck('換回後正常',wait(txt('v1.9 執行中',n)))
-  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v1.9 執行中',n)))
+  if k=='upd_bad': ck('自動換回',wait(txt('已自動換回 v2.0',n)));msg('/status');ck('換回後正常',wait(txt('v2.0 執行中',n)))
+  if k=='upd_hash': ck('擋下不完整',wait(txt('下載不完整',n)));msg('/status');ck('繼續執行',wait(txt('v2.0 執行中',n)))
   if k=='upd_head': ck('擋下啟動方式不同',wait(txt('需要手動下載',n)))
 elif sc=='cancel':
   n=len(log);msg('圓桌，醒了嗎？');r=wait(txt('👋 醒著',n));ck('招呼不開會',r and '已收件' not in str(log[n:]))
@@ -104,6 +105,27 @@ elif sc=='cancel':
   n=len(log);msg('/cancel');ck('沒有可取消',wait(txt('沒有需要取消',n)))
   n=len(log);msg('1+1=? 只要數字');r=wait(txt('整理，討論',n));ck('取消後照原設定',r and '思考最高' not in r[1]['text'] and '模型自動，思考自動' in r[1]['text'])
   n=len(log);msg('/settings');r=wait(txt('圓桌設定',n));print(r[1]['text']);print([[b['text'] for b in x] for x in r[1]['reply_markup']['inline_keyboard']])
+elif sc in('live1','live2'):
+  def P():
+    try: return [json.loads(l) for l in open('data_%s/prompts.txt'%sys.argv[3])]
+    except FileNotFoundError: return []
+  def new():
+    n=len(log);msg('/new');wait(txt('開新話題',n))
+  def rep(n): return lambda e:e in log[n:] and '📋' in str(e[1].get('text',''))
+  if sc=='live1':
+    n=len(log);msg('慢題蘋果');r=wait(txt('已收件',n));ck('有停止按鈕','w:stop' in str(r));msg('補充香蕉');msg('補充橘子');r=wait(txt('要怎麼處理',n));time.sleep(1.5);cb('w:join',u=7);time.sleep(.5);ck('陌生人不能操作','已併入' not in str(log[n:]));cb('w:join')
+    r=wait(rep(n),30);ck('併入重問',r and '第 1 題' in r[1]['text'] and '補充：補充香蕉\n補充橘子' in P()[-1][1]);ck('只出一份結論',sum(rep(n)(e) for e in log)==1)
+    new();n=len(log);msg('慢題二');wait(txt('已收件',n));msg('補充葡萄');msg('補充西瓜');wait(txt('要怎麼處理',n));t=time.time()
+    while time.time()-t<30 and sum(rep(n)(e) for e in log)<2: time.sleep(.2)
+    a=[e for e in log[n:] if '📋' in str(e[1].get('text',''))];ck('沒選就合成下一題',len(a)==2 and '補充葡萄\n補充西瓜' in a[1][1]['text'] and '第 2 題' in a[1][1]['text'])
+  else:
+    n=len(log);msg('慢題三');wait(txt('已收件',n));cb('w:stop');ck('停止',wait(txt('已停止這一題',n)));k=len(P());time.sleep(4);ck('停止後不再呼叫',len(P())==k and not any(rep(n)(e) for e in log))
+    msg('/status');ck('停止後正常',wait(txt('執行中',n)));n=len(log);msg('/stop');ck('沒開會時',wait(txt('沒有在開會',n)))
+    new();n=len(log);msg('慢題四');wait(txt('互評中',n));msg('/stop');r=wait(rep(n));ck('互評中停止保留回答',r and '已停止互評' in str(log[n:]) and '🟢 ChatGPT' in r[1]['text']);i=[b['callback_data'] for x in r[1]['reply_markup']['inline_keyboard'] for b in x][0].split(':')[1]
+    n=len(log);cb('m:%s'%i);wait(txt('輪互評中',n));cb('w:stop');ck('再議可停',wait(txt('原本的結果沒有變',n)))
+    new();n=len(log);msg('長問題'+'甲'*1800+'尾巴條件');wait(rep(n));n=len(log);msg('接著');wait(rep(n));ck('長問題完整帶入','甲尾巴條件' in P()[-1][1])
+    n=len(log);cb('w:join');ck('過期按鈕',wait(txt('已經結束了',n)))
+  ck('收訊連線不重疊',multi[0]==1)
 elif sc in('topic','topic2'):
   def P():
     try: return [json.loads(l) for l in open('data_%s/prompts.txt'%sys.argv[3])]
@@ -118,7 +140,7 @@ elif sc in('topic','topic2'):
     n=len(log);cb('n:%s'%i);wait(txt('記得這個話題',n));r,p=ask('第三題葡萄');ck('舊按鈕回到原話題','YT創遊戲・第 3 題' in r['text'] and '香蕉' in p[0][1] and '橘子' not in p[0][1])
     for q in ['第四題','第五題','第六題']: ask(q)
     n=len(log);r,p=ask('第七題');ck('自動整理重點',wait(txt('重點整理好了',n)))
-    r,p=ask('第八題');ck('帶重點和最近原文','目前重點' in p[0][1] and '第七題' in p[0][1] and '第一題蘋果' not in p[0][1])
+    r,p=ask('第八題');ck('帶重點和最近原文','先前討論的重點' in p[0][1] and '第七題' in p[0][1] and '第一題蘋果' in p[0][1] and '第 1 題的結果' not in p[0][1] and '第 7 題的結果' in p[0][1])
     n=len(log);msg('/sum');r=wait(txt('的重點\n',n));ck('看重點','測試重點' in r[1]['text']);by=re.search('── (.+) 整理，(.+) 檢查',r[1]['text']);ck('兩家不同',by and by[1]!=by[2]);k=[b['callback_data'] for x in r[1]['reply_markup']['inline_keyboard'] for b in x];q0=[p for p in P() if '待檢查的摘要' in p[1]];ck('檢查時附原文',q0 and '第一題蘋果' in q0[0][1])
     n=len(log);cb([x for x in k if ':rd:' in x][0]);r=wait(txt('的重點\n',n));b2=re.search('── (.+) 整理',r[1]['text']);ck('換一家重做',b2 and b2[1]!=by[1] and '第一題蘋果' in [p for p in P() if '讓 AI 下次能接著聊' in p[1]][-1][1])
     n=len(log);cb([x for x in k if ':fx:' in x][0]);wait(txt('要補充或更正',n));msg('預算五萬');ck('更正重點',wait(txt('測試重點：預算五萬',n)))

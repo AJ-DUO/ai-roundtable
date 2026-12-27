@@ -9,6 +9,8 @@ print('ARGS',a,file=open(os.environ['RT_DATA']+'/args.txt','a'))
 json.load(open(a[a.index('--settings')+1]))
 if 'low' in a: print('error: unsupported effort level for this model',file=sys.stderr); sys.exit(1)
 q=json.loads(sys.stdin.readline())['message']['content']
+import time
+if '慢題' in q: time.sleep(2.5)
 f=open(os.environ['RT_DATA']+'/prompts.txt','a');f.write(json.dumps(['gemini',q],ensure_ascii=False)+'\n');f.close()
 if '額度題' in q:
   print(json.dumps({"event":"result","result":{"status":"ERROR","error":"quota exhausted","response":"","usage":{}}})); sys.exit(1)

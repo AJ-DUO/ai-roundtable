@@ -6,6 +6,9 @@ if sys.argv[1]=='debug':
   t=open(os.path.dirname(os.path.abspath(__file__))+'/models.json').read()
   print(t.replace('gpt-6.2-sol','gpt-9-new') if os.environ.get('GONE') else t); sys.exit()
 q=sys.stdin.read()
+import time
+if '慢題' in q: time.sleep(2.5)
+
 f=open(os.environ['RT_DATA']+'/prompts.txt','a');f.write(json.dumps(['gpt',q],ensure_ascii=False)+'\n');f.close()
 print('ARGS',sys.argv,file=open(os.environ['RT_DATA']+'/args.txt','a'))
 if 'live' in sys.argv: print(json.dumps({"type":"item.completed","item":{"type":"web_search"}}))
