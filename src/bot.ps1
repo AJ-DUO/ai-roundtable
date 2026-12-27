@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '2.3'
+$Version = '2.4'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 try { [Console]::OutputEncoding = $utf8 } catch {}
 try { [Console]::InputEncoding = $utf8 } catch {}
@@ -294,15 +294,77 @@ function KeepClaude($i) {
     SaveFile $claudeUse (@{ At=(Get-Date -Format 'MM/dd HH:mm'); H=[double]$w.five_hour.utilization*100; HR=[long]$w.five_hour.resetsAt; W=[double]$w.seven_day.utilization*100; WR=[long]$w.seven_day.resetsAt } | ConvertTo-Json)
   } catch {}
 }
-function UseLine($name, $pct, $reset) {
-  if ($reset -and $reset -lt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) { return "$name：已重置，重新計算中" }
-  $p = [Math]::Max(0,[Math]::Min(100,[int][Math]::Round($pct))); $n = [int][Math]::Round($p/10); $x = ''
-  if ($reset) { $x = "，$([DateTimeOffset]::FromUnixTimeSeconds([long]$reset).ToLocalTime().ToString('MM/dd HH:mm')) 重置" }
-  return "$name：$('▰'*$n)$('▱'*(10-$n)) 用了 $p%$x"
+# 一格用量：L 是剩下幾 %（-1 代表沒有資料），N 是下面的小字
+function Cell($used, $reset) {
+  $left = [Math]::Max(0,[Math]::Min(100,[int][Math]::Round(100-$used))); $when=''
+  if ($reset) {
+    if ($reset -lt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) { $left=100; $when='已重置' }
+    else {
+      $t = [DateTimeOffset]::FromUnixTimeSeconds([long]$reset).ToLocalTime(); $d = $t.ToString('MM/dd', [Globalization.CultureInfo]::InvariantCulture)
+      if ($t.Date -eq (Get-Date).Date) { $d='今天' } elseif ($t.Date -eq (Get-Date).Date.AddDays(1)) { $d='明天' }
+      $when = "$d $($t.ToString('HH:mm')) 充滿"
+    }
+  }
+  return @{ L=$left; N=$when }
 }
-function WinName($mins, $d) { if (-not $mins) { return $d }; if ($mins -ge 10000 -and $mins -le 10200) { return '本週' }; if ($mins -ge 1440) { return "$([int][Math]::Round($mins/1440)) 天" }; return "$([int][Math]::Round($mins/60)) 小時" }
+function NoUse($why) { return @{ H=@{ L=-1; N=$why }; W=@{ L=-1; N=$why } } }
+$ringCode = @'
+using System; using System.Drawing; using System.Drawing.Drawing2D; using System.Drawing.Imaging; using System.Drawing.Text; using System.IO;
+public static class RTRings {
+  static void Mid(Graphics g, string s, Font f, Color c, float x, float y) {
+    using (var b = new SolidBrush(c)) using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center }) g.DrawString(s, f, b, x, y, sf);
+  }
+  public static byte[] Draw(string[] names, int[] left, string[] notes, string[] labels, string font) {
+    int W = 1080, H = 1010;
+    using (var bmp = new Bitmap(W, H, PixelFormat.Format24bppRgb)) using (var g = Graphics.FromImage(bmp)) {
+      g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; g.Clear(Color.FromArgb(28, 28, 30));
+      Color white = Color.White, gray = Color.FromArgb(165, 165, 172);
+      using (var fn = new Font(font, 44, FontStyle.Bold, GraphicsUnit.Pixel)) using (var fp = new Font(font, 62, FontStyle.Bold, GraphicsUnit.Pixel)) using (var fl = new Font(font, 38, FontStyle.Bold, GraphicsUnit.Pixel)) using (var fs = new Font(font, 30, FontStyle.Regular, GraphicsUnit.Pixel))
+      for (int i = 0; i < 3; i++) {
+        float cx = 190 + i * 350; Mid(g, names[i], fn, white, cx, 70);
+        for (int k = 0; k < 2; k++) {
+          int v = left[i * 2 + k]; float cy = 250 + k * 440, r = 112;
+          Color c = v > 50 ? Color.FromArgb(48, 209, 88) : v > 20 ? Color.FromArgb(255, 204, 0) : Color.FromArgb(255, 69, 58);
+          using (var p = new Pen(Color.FromArgb(62, 62, 66), 26)) g.DrawEllipse(p, cx - r, cy - r, r * 2, r * 2);
+          if (v > 0) using (var p = new Pen(c, 26) { StartCap = LineCap.Round, EndCap = LineCap.Round }) {
+            if (v >= 100) g.DrawEllipse(p, cx - r, cy - r, r * 2, r * 2); else g.DrawArc(p, cx - r, cy - r, r * 2, r * 2, -90, 3.6f * v);
+          }
+          Mid(g, v < 0 ? labels[2] : v + "%", fp, v < 0 ? gray : white, cx, cy + 4);
+          Mid(g, labels[k], fl, white, cx, cy + 170); Mid(g, notes[i * 2 + k], fs, gray, cx, cy + 220);
+        }
+      }
+      using (var m = new MemoryStream()) { bmp.Save(m, ImageFormat.Png); return m.ToArray(); }
+    }
+  }
+}
+'@
+# 畫成像 iPhone 電池小工具的圓圈；畫不出來就回傳空的，改用文字
+function RingPng($u) {
+  try {
+    if ($env:RT_TEST -and $env:RT_PNG) { return ,[IO.File]::ReadAllBytes($env:RT_PNG) }
+    if (-not $onWin) { return $null }
+    if (-not ('RTRings' -as [type])) { Add-Type -TypeDefinition $ringCode -ReferencedAssemblies 'System.Drawing' -ErrorAction Stop }
+    $left=@(); $notes=@(); foreach ($k in 'gpt','claude','gemini') { foreach ($p in 'H','W') { $left += [int]$u[$k][$p].L; $notes += "$($u[$k][$p].N)" } }
+    return ,[RTRings]::Draw([string[]]('ChatGPT','Claude','Gemini'), [int[]]$left, [string[]]$notes, [string[]]('當下','本週','—'), 'Microsoft JhengHei')
+  } catch { Log "用量圖畫不出來，改用文字：$($_.Exception.Message)" 'Yellow'; return $null }
+}
+function SendPhoto($bytes, $caption, $kb) {
+  try {
+    $f = New-Object System.Net.Http.MultipartFormDataContent
+    $f.Add((New-Object System.Net.Http.StringContent("$($cfg.owner)")), 'chat_id')
+    $f.Add((New-Object System.Net.Http.StringContent($caption, $utf8)), 'caption')
+    $f.Add((New-Object System.Net.Http.StringContent((@{ inline_keyboard=$kb } | ConvertTo-Json -Depth 10 -Compress), $utf8)), 'reply_markup')
+    $f.Add((New-Object System.Net.Http.ByteArrayContent(,[byte[]]$bytes)), 'photo', 'usage.png')
+    return $http.PostAsync("$apiBase/bot$($script:token)/sendPhoto", $f).GetAwaiter().GetResult().IsSuccessStatusCode
+  } catch { return $false }
+}
+function UseText($name, $c) {
+  if ($c.L -lt 0) { return "$name：$($c.N)" }
+  $n = [int][Math]::Ceiling($c.L/10); $q='🟩'; if ($c.L -le 50) { $q='🟨' }; if ($c.L -le 20) { $q='🟥' }
+  return "$name 剩 $($c.L)%，$($c.N)`n[$($q*$n)$('⬜'*(10-$n))]▪"
+}
 function GptUsage {
-  $m = M 'gpt'; if (-not $m.Exe) { return '還沒安裝' }
+  $m = M 'gpt'; if (-not $m.Exe) { return (NoUse '還沒安裝') }
   $p = $null
   try {
     $si = New-Object System.Diagnostics.ProcessStartInfo; $si.FileName=$m.Exe; $si.Arguments='app-server'; $si.WorkingDirectory=$work; $si.UseShellExecute=$false; $si.CreateNoWindow=$true
@@ -316,50 +378,54 @@ function GptUsage {
       if ($null -eq $t.Result) { break }
       $j=$null; try { $j = $t.Result | ConvertFrom-Json } catch { continue }
       if ("$($j.id)" -ne '2') { continue }
-      $l = $j.result.rateLimits; $o=@()
-      if ($l.primary) { $o += UseLine (WinName $l.primary.windowDurationMins '目前') $l.primary.usedPercent $l.primary.resetsAt }
-      if ($l.secondary) { $o += UseLine (WinName $l.secondary.windowDurationMins '本週') $l.secondary.usedPercent $l.secondary.resetsAt }
-      if ($o.Count) { return ($o -join "`n") }; break
+      $l = $j.result.rateLimits; if (-not $l.primary -and -not $l.secondary) { break }
+      $o = NoUse '沒有這項限制'
+      foreach ($q in $l.primary, $l.secondary) { if ($q) { $z='H'; if ($q.windowDurationMins -ge 1440) { $z='W' }; $o[$z] = Cell $q.usedPercent $q.resetsAt } }
+      return $o
     }
   } catch {} finally { if ($p) { KillTree $p } }
-  return '這次查不到，請稍後再試'
+  return (NoUse '這次查不到')
 }
 function GeminiUsage {
-  $m = M 'gemini'; if (-not $m.Exe) { return '還沒安裝' }
-  $x = StartProc $m @('usage') $null; if (-not $x.P) { return '這次查不到' }
-  if (-not $x.P.WaitForExit(30000)) { KillTree $x.P; return '這次查不到，請稍後再試' }
+  $m = M 'gemini'; if (-not $m.Exe) { return (NoUse '還沒安裝') }
+  $x = StartProc $m @('usage') $null; if (-not $x.P) { return (NoUse '這次查不到') }
+  if (-not $x.P.WaitForExit(30000)) { KillTree $x.P; return (NoUse '這次查不到') }
   [void]$x.O.Wait(3000); $t = ("$($x.O.Result)" -replace '\x1b\[[0-9;?]*[A-Za-z]','').Trim()
-  if ($x.P.ExitCode -ne 0 -or -not $t) { return '這次查不到。可能是工具版本較舊，需要 1.5.22 以上' }
-  $all = @($t -split "`r?`n" | ForEach-Object { ($_ -replace '\s{2,}','  ').Trim() } | Where-Object { $_ }); $g = @($all | Where-Object { $_ -match '(?i)gemini' }); if (-not $g.Count) { $g = $all }
-  return "（官方原文，百分比是剩下的量）`n" + (Cut ($g -join "`n") 700)
-}
-function ClaudeUsage {
-  if (-not (Test-Path -LiteralPath $claudeUse)) { return '還沒有資料，Claude 回答過一次就會有' }
-  try { $u = [IO.File]::ReadAllText($claudeUse, $utf8) | ConvertFrom-Json; return "$(UseLine '5 小時' $u.H $u.HR)`n$(UseLine '本週' $u.W $u.WR)`n（$($u.At) 的數字）" } catch { return '這次讀不到' }
-}
-function Wan($n) { if ($n -ge 10000) { return "$([Math]::Round($n/10000,1)) 萬" }; return "$n" }
-# 圓桌自己的統計：讀會議紀錄，不用額度
-function MyUsage {
-  $today = Get-Date -Format 'yyyyMMdd'; $from = (Get-Date).AddDays(-6).ToString('yyyyMMdd'); $n=@{d=0;w=0}; $tk=@{}
-  foreach ($k in 'gpt','claude','gemini') { $tk[$k]=@{d=0;w=0} }
-  foreach ($f in Get-ChildItem -LiteralPath $meetDir -Filter '*.json') {
-    if ($f.BaseName -notmatch '^(\d{8})-\d{6}$') { continue }; $day=$Matches[1]; if ($day -lt $from -or $day -gt $today) { continue }
-    try { $j = [IO.File]::ReadAllText($f.FullName, $utf8) | ConvertFrom-Json } catch { continue }
-    $in=@('w'); if ($day -eq $today) { $in += 'd' }
-    foreach ($z in $in) {
-      $n[$z]++
-      foreach ($k in 'gpt','claude','gemini') { foreach ($p in 'First','Review') { $v=$j.$p.$k; if ($v) { $tk[$k][$z] += [long]$v.In + [long]$v.Out } } }
-      if ($j.FinalUse -and $tk.ContainsKey("$($j.Chair)")) { $tk["$($j.Chair)"][$z] += [long]$j.FinalUse.In + [long]$j.FinalUse.Out }
+  if ($x.P.ExitCode -ne 0 -or -not $t) { return (NoUse '這次查不到') }
+  $o = NoUse '這次查不到'
+  foreach ($line in ($t -split "`r?`n")) {
+    if ($line -match '(?i)gemini' -and $line -match '(\d+(?:\.\d+)?)\s*%') {
+      $used = 100-[double]$Matches[1]; $at = 0
+      if ($line -match '(\d{4}-\d\d-\d\dT[\d:.]+Z)') { try { $at = [DateTimeOffset]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture).ToUnixTimeSeconds() } catch {} }
+      if ($line -match '(?i)week') { $o.W = Cell $used $at } elseif ($line -match '(?i)hour') { $o.H = Cell $used $at }
     }
   }
-  $s = "📊 圓桌自己的統計（約略）`n今天 $($n.d) 場，最近 7 天 $($n.w) 場"
-  foreach ($m in $members) { $s += "`n$($m.Icon) $($m.Name)：今天 $(Wan $tk[$m.Key].d) token，7 天 $(Wan $tk[$m.Key].w)" }
-  return $s
+  return $o
 }
-function ShowUsage($mid) {
-  if ($mid) { EditMsg $mid '⏳ 正在查三家的用量…' } else { $mid = SendMsg '⏳ 正在查三家的用量…' }
-  $s = "⏳ 用量`n`n🟢 ChatGPT`n$(GptUsage)`n`n🟠 Claude`n$(ClaudeUsage)`n`n🔵 Gemini`n$(GeminiUsage)`n`n$(MyUsage)"
-  EditMsg $mid $s @(,@((Btn '🔄 重新查詢' 'q:all'), (Btn '更新 Claude 數字' 'q:claude')))
+# 請 Claude 用最小的模型回一個字，順便帶回用量數字
+function FetchClaude {
+  $x = StartProc (M 'claude') @('-p','--safe-mode','--no-session-persistence','--output-format','stream-json','--verbose','--tools','','--model','haiku') '只回答：好'
+  if ($x.P) { if ($x.P.WaitForExit(60000)) { [void]$x.O.Wait(3000); [void](ParseOut (M 'claude') $x.O.Result '') } else { KillTree $x.P } }
+}
+function ClaudeUsage {
+  if (-not (M 'claude').Ready) { return (NoUse '還沒登入') }
+  if (-not (Test-Path -LiteralPath $claudeUse)) { FetchClaude }
+  if (-not (Test-Path -LiteralPath $claudeUse)) { return (NoUse '這次查不到') }
+  try { $u = [IO.File]::ReadAllText($claudeUse, $utf8) | ConvertFrom-Json; return @{ H=(Cell $u.H $u.HR); W=(Cell $u.W $u.WR); At="$($u.At)" } } catch { return (NoUse '這次讀不到') }
+}
+# $old 是要換掉的舊用量訊息
+function ShowUsage($old) {
+  $msg = SendMsg '⏳ 正在查三家的用量…'
+  $u = @{ gpt=(GptUsage); claude=(ClaudeUsage); gemini=(GeminiUsage) }
+  $cap = "🔋 剩餘用量（$(Get-Date -Format 'HH:mm')）"; if ($u.claude.At) { $cap += "`nClaude 是 $($u.claude.At) 的數字" }
+  $kb = @(,@((Btn '🔄 重新查詢' 'q:all'), (Btn '更新 Claude' 'q:claude')))
+  $png = RingPng $u
+  if ($png -and (SendPhoto $png $cap $kb)) { [void](Tg 'deleteMessage' @{ chat_id=$cfg.owner; message_id=$msg }) }
+  else {
+    $s = $cap; foreach ($m in $members) { $s += "`n`n$($m.Icon) $($m.Name)`n$(UseText '當下' $u[$m.Key].H)`n$(UseText '本週' $u[$m.Key].W)" }
+    EditMsg $msg $s $kb
+  }
+  if ($old) { [void](Tg 'deleteMessage' @{ chat_id=$cfg.owner; message_id=$old }) }
 }
 function ParseOut($m, $out, $err) {
   $r = @{ Text=''; In=0; Out=0; Web=$false; Denied=$false; Error=''; Model='' }
@@ -1044,9 +1110,8 @@ function OnButton($cb) {
   if ($d[0] -eq 'q') {
     if ($d[1] -eq 'new') { ShowUsage 0; return }
     if ($d[1] -eq 'claude' -and (M 'claude').Ready) {
-      EditMsg $mid '⏳ 請 Claude 回一個字，取得最新數字…'
-      $x = StartProc (M 'claude') @('-p','--safe-mode','--no-session-persistence','--output-format','stream-json','--verbose','--tools','','--model','haiku') '只回答：好'
-      if ($x.P) { if ($x.P.WaitForExit(60000)) { [void]$x.O.Wait(3000); [void](ParseOut (M 'claude') $x.O.Result '') } else { KillTree $x.P } }
+      [void](Tg 'sendChatAction' @{ chat_id=$cfg.owner; action='typing' })
+      FetchClaude
     }
     ShowUsage $mid; return
   }

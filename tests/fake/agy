@@ -3,7 +3,7 @@ import sys,json
 a=sys.argv
 import os
 if a[1]=='usage':
-  print('Gemini models    5-hour limit   81% left   resets in 2h');print('Gemini models    Weekly limit   95% left   resets in 4d');print('Claude and GPT   Weekly limit   100% left'); sys.exit()
+  print('Gemini Models\tWeekly Limit\tRemaining\t96%\t2099-01-02T16:18:45Z\nGemini Models\tFive Hour Limit\tRemaining\t15%\t2099-12-27T14:07:55Z\nClaude and GPT Models\tWeekly Limit\tRemaining\t44%\t2099-01-02T16:18:45Z'); sys.exit()
 if a[1]=='models':
   for n in ['gemini-4-neon-xhigh  Gemini Neon (XHigh)','gemini-4-neon-high     Gemini Neon (High)','gemini-4-neon-medium     Gemini Neon (Medium)','gemini-pro-orchestrator   Orchestrator (Carbon)','gemini-4-argon-high    Gemini Argon (High)','gemini-4-argon-medium    Gemini Argon (Medium)','claude-opus-5-5    Claude Opus 5.5']: print(n)
   sys.exit()
